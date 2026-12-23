@@ -1,0 +1,47 @@
+name: build-arm64
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "docker/**"
+      - "solution/**"
+      - ".github/workflows/build-arm64.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build linux/arm64 Docker image
+        run: |
+          docker build -f docker/Dockerfile -t chatty-cv-solution:latest .
+
+      - name: Verify architecture & basic entrypoint (unimplemented -> exit 3)
+        run: |
+          ARCH=$(docker image inspect -f '{{.Architecture}}' chatty-cv-solution:latest)
+          echo "Image arch: $ARCH"
+          test "$ARCH" = "arm64"
+          set +e
+          docker run --rm --network none --read-only --tmpfs /tmp:size=64m chatty-cv-solution:latest /solution/run lips /tmp /tmp/out.csv
+          RC=$?
+          set -e
+          echo "Unimplemented task exit code: $RC"
+          test "$RC" -eq 3
+
+      - name: Save solution.tar.gz and check size limit (<= 3 GB)
+        run: |
+          docker save chatty-cv-solution:latest | gzip > solution.tar.gz
+          ls -lh solution.tar.gz
+          SIZE_BYTES=$(stat -c%s solution.tar.gz)
+          echo "Archive bytes: $SIZE_BYTES"
+          test "$SIZE_BYTES" -lt 3000000000
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: solution-arm64
+          path: solution.tar.gz
+          retention-days: 7

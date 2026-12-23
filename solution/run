@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Entrypoint: /solution/run <task> /in /out/<file> [--variant av|v]
+
+Unimplemented tasks MUST exit with code 3 and write nothing to <out>.
+"""
+import argparse
+import os
+import sys
+
+# Ensure /solution is importable regardless of cwd
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+NOT_IMPLEMENTED_CODE = 3
+
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("task")
+    parser.add_argument("inp")
+    parser.add_argument("out")
+    parser.add_argument("--variant", choices=("av", "v"), default="av")
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    task = args.task
+
+    try:
+        if task == "age":
+            from tasks.age import run as task_run
+        elif task == "mood":
+            from tasks.mood import run as task_run
+        elif task == "asd":
+            from tasks.asd import run as task_run
+        elif task == "pose":
+            from tasks.pose import run as task_run
+        elif task == "teach":
+            from tasks.teach import run as task_run
+        elif task == "gestures":
+            from tasks.gestures import run as task_run
+        else:
+            return NOT_IMPLEMENTED_CODE
+    except ImportError:
+        return NOT_IMPLEMENTED_CODE
+
+    return task_run(args.inp, args.out, variant=args.variant)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
