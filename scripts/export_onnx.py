@@ -16,16 +16,29 @@ def export_and_quantize(pt_model, example_input, out_fp32: str, out_int8: str = 
         dynamic_axes = {n: {0: "batch"} for n in input_names}
         dynamic_axes.update({n: {0: "batch"} for n in output_names})
 
-    torch.onnx.export(
-        pt_model,
-        example_input,
-        out_fp32,
-        input_names=list(input_names),
-        output_names=list(output_names),
-        dynamic_axes=dynamic_axes,
-        opset_version=opset,
-        do_constant_folding=True,
-    )
+    try:
+        torch.onnx.export(
+            pt_model,
+            example_input,
+            out_fp32,
+            input_names=list(input_names),
+            output_names=list(output_names),
+            dynamic_axes=dynamic_axes,
+            opset_version=opset,
+            do_constant_folding=True,
+            dynamo=False,
+        )
+    except TypeError:
+        torch.onnx.export(
+            pt_model,
+            example_input,
+            out_fp32,
+            input_names=list(input_names),
+            output_names=list(output_names),
+            dynamic_axes=dynamic_axes,
+            opset_version=opset,
+            do_constant_folding=True,
+        )
     print(f"Exported FP32 ONNX: {out_fp32} ({os.path.getsize(out_fp32) / 1e6:.2f} MB)")
 
     if out_int8:
