@@ -16,13 +16,9 @@ runs/
 *.png
 
 # Model weights (distributed via Releases / Drive, packed into Docker image)
-solution/models/*.onnx
-solution/models/*.hef
-solution/models/*.pt
-solution/models/*.pth
-solution/models/*.bin
-solution/models/*.safetensors
+solution/models/**
 !solution/models/.gitkeep
+!solution/models/*_config.json
 
 # Local outputs & caches
 out/
