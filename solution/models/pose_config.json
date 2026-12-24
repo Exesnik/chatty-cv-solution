@@ -1,9 +1,9 @@
 {
-  "img_size": 416,
+  "img_size": 640,
   "conf_threshold": 0.02,
   "iou_threshold": 0.65,
   "max_detections": 20,
   "format": "yolo_pose",
   "num_threads": 2,
-  "weights": "yolo11s-pose.pt"
+  "weights": "yolo11s-pose.pt@640"
 }
