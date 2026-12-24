@@ -23,6 +23,7 @@ from common import (
     check_model_exists,
     make_ort_session,
     model_path,
+    read_image_bgr,
     seed_everything,
 )
 
@@ -140,7 +141,7 @@ def run(inp: str, out: str, variant: str = "av") -> int:
     for item in images:
         img_id = item["id"]
         fn = item["file_name"]
-        img = cv2.imread(os.path.join(img_dir, fn), cv2.IMREAD_COLOR)
+        img = read_image_bgr(os.path.join(img_dir, fn))
         if img is None:
             continue
         oh, ow = img.shape[:2]

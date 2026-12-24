@@ -19,6 +19,7 @@ from common import (
     check_model_exists,
     make_ort_session,
     model_path,
+    read_image_bgr,
     seed_everything,
 )
 
@@ -42,7 +43,7 @@ def _load_config(cfg_path: str) -> Dict:
 
 
 def _preprocess(path: str, img_size: int, mean: np.ndarray, std: np.ndarray) -> np.ndarray:
-    img = cv2.imread(path, cv2.IMREAD_COLOR)
+    img = read_image_bgr(path)
     if img is None:
         return np.zeros((3, img_size, img_size), dtype=np.float32)
     img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)

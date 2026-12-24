@@ -40,3 +40,18 @@ def check_model_exists(path: str) -> Optional[str]:
     if not os.path.isfile(path):
         return None
     return path
+
+
+def read_image_bgr(path: str):
+    """Read BGR image safely, handling non-ASCII/Cyrillic paths on Windows."""
+    import cv2
+
+    if os.name == "nt":
+        try:
+            buf = np.fromfile(path, dtype=np.uint8)
+            if buf.size == 0:
+                return None
+            return cv2.imdecode(buf, cv2.IMREAD_COLOR)
+        except OSError:
+            return None
+    return cv2.imread(path, cv2.IMREAD_COLOR)
