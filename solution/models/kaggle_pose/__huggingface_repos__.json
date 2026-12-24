@@ -1,0 +1,1 @@
+{"repos": [{"repoId": "timm/mobilenetv3_small_100.lamb_in1k", "repoType": "model", "commitHash": "76b303ec28c466e9df37f4745dfb7aef20ab87ae", "filePaths": ["model.safetensors"]}]}

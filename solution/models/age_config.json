@@ -17,10 +17,11 @@
   ],
   "logit_bias": [
     1.0,
-    0.4000000059604645,
+    0.699999988079071,
     0.0
   ],
   "temperature": 1.0,
   "batch_size": 32,
-  "backbone": "mobilenetv3_small_100"
+  "backbone": "mobilenetv3_large_100",
+  "extra_train": "HuggingFaceM4/FairFace train"
 }
