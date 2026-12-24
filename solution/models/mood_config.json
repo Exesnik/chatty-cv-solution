@@ -1,5 +1,5 @@
 {
-  "img_size": 128,
+  "img_size": 224,
   "mean": [
     0.48500001430511475,
     0.4560000002384186,
@@ -19,10 +19,10 @@
   "logit_bias": [
     1.5,
     0.0,
-    0.0,
+    0.800000011920929,
     0.0
   ],
   "temperature": 1.0,
   "batch_size": 32,
-  "backbone": "mobilenetv3_small_100"
+  "backbone": "HSEmotion enet_b0_8_best_afew (AffectNet, Apache-2.0) fine-tuned"
 }

@@ -183,9 +183,75 @@ def _run_spatial(inp: str, out: str, onnx_file: str, cfg: Dict) -> int:
     return 0
 
 
+def _run_dino(inp: str, out: str, onnx_file: str, cfg: Dict) -> int:
+    img_size = int(cfg["img_size"])
+    patch_size = int(cfg.get("patch_size", 14))
+    g = img_size // patch_size
+    submode = cfg.get("dino_submode", "fg_max")
+    mean = np.asarray(cfg["mean"], dtype=np.float32).reshape(1, 1, 3)
+    std = np.asarray(cfg["std"], dtype=np.float32).reshape(1, 1, 3)
+    topk = max(1, int(cfg.get("topk", 5)))
+    thr = float(cfg.get("unknown_threshold", 0.45))
+    batch_size = max(1, int(cfg.get("batch_size", 8)))
+
+    sess = make_ort_session(onnx_file, num_threads=1)
+    input_name = sess.get_inputs()[0].name
+
+    train_root = os.path.join(inp, "train")
+    labels = sorted(d for d in os.listdir(train_root) if os.path.isdir(os.path.join(train_root, d)))
+    protos_cls, protos_fg = [], []
+    for lbl in labels:
+        ldir = os.path.join(train_root, lbl)
+        paths = [os.path.join(ldir, fn) for fn in sorted(os.listdir(ldir))
+                 if fn.lower().endswith((".jpg", ".jpeg", ".png"))]
+        imgs = [read_image_bgr(p) for p in paths]
+        bx = np.stack([_prep_bgr(im, img_size, mean, std, 1.0) for im in imgs], axis=0)
+        tok = sess.run(None, {input_name: bx})[0]  # (5, 1+g*g, D)
+        protos_cls.append(_l2_normalize(_l2_normalize(tok[:, 0, :]).mean(axis=0, keepdims=True))[0])
+        masks = _fg_masks(imgs, g, g)
+        fvs = [_l2_normalize((masks[k][:, None] * tok[k, 1:, :]).sum(axis=0, keepdims=True))[0]
+               for k in range(len(imgs))]
+        protos_fg.append(_l2_normalize(np.mean(fvs, axis=0, keepdims=True))[0])
+    protos_cls_m = np.stack(protos_cls, axis=0)
+    protos_fg_m = np.stack(protos_fg, axis=0)
+
+    img_dir = os.path.join(inp, "img")
+    q_files = sorted(fn for fn in os.listdir(img_dir) if fn.lower().endswith((".jpg", ".jpeg", ".png")))
+    os.makedirs(os.path.dirname(os.path.abspath(out)) or ".", exist_ok=True)
+    with open(out, "w", newline="", encoding="utf-8") as fp:
+        w = csv.writer(fp)
+        w.writerow(["id", "label"])
+        for start in range(0, len(q_files), batch_size):
+            chunk = q_files[start:start + batch_size]
+            bx = np.stack([_prep_bgr(read_image_bgr(os.path.join(img_dir, fn)), img_size, mean, std, 1.0)
+                           for fn in chunk], axis=0)
+            tok = sess.run(None, {input_name: bx})[0]
+            cls_f = _l2_normalize(tok[:, 0, :])
+            pat_f = _l2_normalize(tok[:, 1:, :])
+            if submode == "cls":
+                sims = cls_f @ protos_cls_m.T
+            elif submode == "fg_max":
+                ps = np.einsum("bpd,kd->bpk", pat_f, protos_fg_m)
+                sims = np.sort(ps, axis=1)[:, -topk:, :].mean(axis=1)
+            else:
+                ps = np.einsum("bpd,kd->bpk", pat_f, protos_fg_m)
+                s_fg = np.sort(ps, axis=1)[:, -topk:, :].mean(axis=1)
+                s_cl = cls_f @ protos_cls_m.T
+                sims = 0.7 * s_fg + 0.3 * s_cl
+            for bi, fn in enumerate(chunk):
+                idx = int(np.argmax(sims[bi]))
+                pred = labels[idx] if float(sims[bi, idx]) >= thr else "unknown"
+                w.writerow([fn.rsplit(".", 1)[0], pred])
+    return 0
+
+
 def run(inp: str, out: str, variant: str = "av") -> int:
     seed_everything(0)
     cfg = _load_config(model_path("teach_config.json"))
+    dino_file = check_model_exists(model_path("teach_dino.onnx"))
+    if cfg.get("mode") == "dino" and dino_file is not None:
+        return _run_dino(inp, out, dino_file, cfg)
+
     spatial_file = check_model_exists(model_path("teach_spatial.onnx"))
     if cfg.get("mode") == "spatial" and spatial_file is not None:
         return _run_spatial(inp, out, spatial_file, cfg)
