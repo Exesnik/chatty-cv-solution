@@ -215,7 +215,8 @@ def _run_light_asd(inp: str, out: str, is_av: bool, cfg: Dict) -> int:
     def crop_gray(frame_bgr: np.ndarray, x1: float, y1: float, x2: float, y2: float) -> np.ndarray:
         H, W = frame_bgr.shape[:2]
         cx, cy = 0.5 * (x1 + x2), 0.5 * (y1 + y2)
-        side = max(12.0, max(x2 - x1, y2 - y1) * 1.4)
+        # Mathematically identical to Official Light-ASD: 1.4*box resized to 224 -> center 112 (half => 0.7*box)
+        side = max(12.0, max(x2 - x1, y2 - y1) * 1.4) * (crop_sz / 224.0)
         ix1 = max(0, min(W - 1, int(round(cx - side * 0.5))))
         iy1 = max(0, min(H - 1, int(round(cy - side * 0.5))))
         ix2 = max(ix1 + 1, min(W, int(round(cx + side * 0.5))))
@@ -224,10 +225,7 @@ def _run_light_asd(inp: str, out: str, is_av: bool, cfg: Dict) -> int:
         if c.size == 0:
             return np.zeros((crop_sz, crop_sz), dtype=np.float32)
         g = cv2.cvtColor(c, cv2.COLOR_BGR2GRAY)
-        g = cv2.resize(g, (224, 224), interpolation=cv2.INTER_LINEAR)
-        # Official Light-ASD center crop 112x112 from 224x224
-        margin = (224 - crop_sz) // 2
-        return g[margin:margin + crop_sz, margin:margin + crop_sz].astype(np.float32)
+        return cv2.resize(g, (crop_sz, crop_sz), interpolation=cv2.INTER_LINEAR).astype(np.float32)
 
     os.makedirs(os.path.dirname(os.path.abspath(out)) or ".", exist_ok=True)
     with open(out, "w", newline="", encoding="utf-8") as g_out:
