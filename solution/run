@@ -41,6 +41,8 @@ def main(argv=None):
             from tasks.teach import run as task_run
         elif task == "gestures":
             from tasks.gestures import run as task_run
+        elif task == "notebook":
+            from tasks.notebook import run as task_run
         else:
             return NOT_IMPLEMENTED_CODE
     except ImportError:

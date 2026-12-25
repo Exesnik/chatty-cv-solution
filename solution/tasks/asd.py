@@ -185,7 +185,8 @@ def _run_light_asd(inp: str, out: str, is_av: bool, cfg: Dict) -> int:
     causally by repeating/dropping frames with timestamp <= t_s) and extracts MFCC strictly
     from audio[t - win_s : t].
     """
-    import python_speech_features
+    if is_av:
+        import python_speech_features
 
     onnx_name = "light_asd_av.onnx" if is_av else "light_asd_v.onnx"
     onnx_file = check_model_exists(model_path(onnx_name))

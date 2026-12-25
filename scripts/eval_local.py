@@ -18,6 +18,7 @@ LABELS = {
     "gestures": "labels.csv",
     "pose": "keypoints.json",
     "teach": "labels.csv",
+    "notebook": "labels.csv",
 }
 OUT_FILES = {
     "age": "age.csv",
@@ -25,6 +26,7 @@ OUT_FILES = {
     "gestures": "gestures.csv",
     "pose": "pose.json",
     "teach": "teach.csv",
+    "notebook": "notebook.csv",
     "asd_av": "asd_av.csv",
     "asd_v": "asd_v.csv",
 }
@@ -33,7 +35,7 @@ OUT_FILES = {
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--task-dir", required=True, help="Path to extracted chatty-cv-test directory")
-    ap.add_argument("--task", required=True, choices=["age", "mood", "gestures", "pose", "teach", "asd"])
+    ap.add_argument("--task", required=True, choices=["age", "mood", "gestures", "pose", "teach", "notebook", "asd"])
     ap.add_argument("--split", default="test", choices=["dev", "test"])
     ap.add_argument("--variant", default="av", choices=["av", "v"])
     ap.add_argument("--out-dir", default=None)
