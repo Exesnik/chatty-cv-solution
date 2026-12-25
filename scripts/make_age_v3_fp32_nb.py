@@ -28,7 +28,7 @@ def main():
         code_cell(
             "!pip -q install timm onnx onnxscript onnxruntime scikit-learn opencv-python-headless datasets pillow\n"
             "import os, json, random, time, zipfile, subprocess\n"
-            "import numpy as np, pandas as pd, cv2, torch, torch.nn.functional as F\n"
+            "import numpy as np, pandas as pd, cv2, torch, torch.nn as nn, torch.nn.functional as F\n"
             "from torch.utils.data import Dataset, DataLoader, WeightedRandomSampler\n"
             "import timm, onnxruntime as ort\n"
             "from datasets import load_dataset\n"
