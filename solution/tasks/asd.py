@@ -198,6 +198,7 @@ def _run_light_asd(inp: str, out: str, is_av: bool, cfg: Dict) -> int:
 
     win_t = int(cfg.get("win_frames", 20))
     crop_sz = int(cfg.get("crop_size", 112))
+    crop_factor = float(cfg.get("crop_factor", 0.7))
     thr = float(cfg.get("threshold", 0.5))
     temp = max(float(cfg.get("temperature", 1.0)), 1e-4)
     bias = float(cfg.get("logit_bias", 0.0))
@@ -215,8 +216,7 @@ def _run_light_asd(inp: str, out: str, is_av: bool, cfg: Dict) -> int:
     def crop_gray(frame_bgr: np.ndarray, x1: float, y1: float, x2: float, y2: float) -> np.ndarray:
         H, W = frame_bgr.shape[:2]
         cx, cy = 0.5 * (x1 + x2), 0.5 * (y1 + y2)
-        # Mathematically identical to Official Light-ASD: 1.4*box resized to 224 -> center 112 (half => 0.7*box)
-        side = max(12.0, max(x2 - x1, y2 - y1) * 1.4) * (crop_sz / 224.0)
+        side = max(12.0, max(x2 - x1, y2 - y1) * crop_factor)
         ix1 = max(0, min(W - 1, int(round(cx - side * 0.5))))
         iy1 = max(0, min(H - 1, int(round(cy - side * 0.5))))
         ix2 = max(ix1 + 1, min(W, int(round(cx + side * 0.5))))

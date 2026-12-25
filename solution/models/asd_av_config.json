@@ -3,8 +3,9 @@
   "win_frames": 20,
   "sample_fps": 25.0,
   "crop_size": 112,
-  "threshold": 0.5,
+  "crop_factor": 0.7,
+  "threshold": 0.12,
   "logit_bias": 0.0,
   "temperature": 1.0,
-  "model": "Junhua-Liao/Light-ASD finetuning_TalkSet.model (MIT)"
+  "model": "Junhua-Liao/Light-ASD pretrain_AVA_CVPR.model (MIT, AVA-ActiveSpeaker)"
 }
