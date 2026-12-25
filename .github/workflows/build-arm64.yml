@@ -62,3 +62,11 @@ jobs:
           name: solution-arm64
           path: solution.tar.gz
           retention-days: 14
+
+      - name: Attach solution.tar.gz to v1.0-submission release (if present)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v1.0-submission --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload v1.0-submission solution.tar.gz --repo "${{ github.repository }}" --clobber
+          fi
