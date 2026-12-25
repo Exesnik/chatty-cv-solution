@@ -9,6 +9,9 @@ on:
       - "solution/**"
       - ".github/workflows/build-arm64.yml"
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-24.04-arm
