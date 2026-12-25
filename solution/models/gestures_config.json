@@ -1,22 +1,42 @@
 {
-  "mode": "yolo_det",
-  "img_size": 640,
-  "conf_threshold": 0.83,
-  "palm_threshold": 0.83,
-  "rgb": true,
-  "det_class_map": {
-    "3": "point",
-    "4": "call",
-    "13": "dislike",
-    "14": "fist",
-    "16": "like",
-    "18": "ok",
-    "19": "one",
-    "20": "palm",
-    "21": "peace",
-    "22": "peace",
-    "24": "palm",
-    "25": "palm"
-  },
-  "model": "hukenovs/hagrid YOLOv10n_gestures.pt (HaGRIDv2)"
+  "mode": "classifier",
+  "img_size": 160,
+  "mean": [
+    0.48500001430511475,
+    0.4560000002384186,
+    0.4059999883174896
+  ],
+  "std": [
+    0.2290000021457672,
+    0.2240000069141388,
+    0.22499999403953552
+  ],
+  "classes": [
+    "palm",
+    "like",
+    "dislike",
+    "ok",
+    "peace",
+    "fist",
+    "one",
+    "point",
+    "call",
+    "no_gesture"
+  ],
+  "logit_bias": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "temperature": 1.0,
+  "batch_size": 16,
+  "gesture_min_prob": 0.6,
+  "model": "mobilenetv3_large_100@160 (Apache-2.0) HaGRIDv2 train + gestures/dev Stage2"
 }
