@@ -60,13 +60,16 @@ def _order_pts(pts: np.ndarray) -> np.ndarray:
 
 def _warp_sheet(bgr: np.ndarray) -> np.ndarray:
     h, w = bgr.shape[:2]
-    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    # Use the blue channel where white cool paper stands out strongest over warm/gray tables
+    gray = bgr[:, :, 0]
     blur = cv2.GaussianBlur(gray, (7, 7), 0)
-    thr = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
-    thr = cv2.morphologyEx(thr, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+    otsu_t, _ = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    # Slightly lower threshold (~94% of Otsu) prevents corner shadows from slicing into the paper!
+    thr = (blur > otsu_t * 0.94).astype(np.uint8) * 255
+    thr = cv2.morphologyEx(thr, cv2.MORPH_CLOSE, np.ones((25, 25), np.uint8))
     cnts, _ = cv2.findContours(thr, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     if cnts:
-        c = max(cnts, key=cv2.contourArea)
+        c = cv2.convexHull(max(cnts, key=cv2.contourArea))
         if cv2.contourArea(c) > 0.15 * h * w:
             peri = cv2.arcLength(c, True)
             approx = cv2.approxPolyDP(c, 0.03 * peri, True)
@@ -92,14 +95,27 @@ def _extract_ink_gray(sheet_bgr: np.ndarray) -> np.ndarray:
 def _segment_lines(ink_u8: np.ndarray) -> List[np.ndarray]:
     h, w = ink_u8.shape
     mx, my = int(w * 0.06), int(h * 0.04)
-    roi = ink_u8[my:h - my, mx:w - mx]
-    dark = (roi < 175).astype(np.uint8)
-    row_sum = dark.sum(axis=1)
-    ker = np.ones(9, dtype=np.float32) / 9.0
+    # Exclude the red margin side (keep left 82% of sheet where equations sit)
+    roi = ink_u8[my:h - my, mx:int(w * 0.88)]
+    # Adaptive dark-ink mask: robust to both dark pen and faint/overexposed pencil!
+    paper_p = float(np.percentile(roi, 80))
+    # Faint blue-grid residual stays near paper_p; real strokes drop noticeably lower
+    ink_thr = min(215.0, max(165.0, paper_p - 26.0))
+    # Better yet: use Otsu-like contrast relative to local minimum ink darkness
+    p1 = float(np.percentile(roi, 1))
+    if (paper_p - p1) > 25.0:
+        ink_thr = min(218.0, paper_p - 0.35 * (paper_p - p1))
+    dark = (roi < ink_thr).astype(np.uint8)
+    row_sum = dark.sum(axis=1).astype(np.float32)
+    # Suppress constant faint horizontal grid lines by subtracting small median?
+    # Better: smooth lightly (5 px) and use a modest fraction of peak row density
+    ker = np.ones(5, dtype=np.float32) / 5.0
     sm = np.convolve(row_sum, ker, mode="same")
-    thr = max(4.0, float(np.percentile(sm, 65)) * 0.55)
+    # Threshold relative to active text peak (p92) so even 1 faint line on a bright sheet passes!
+    p92 = float(np.percentile(sm, 92))
+    thr = max(4.0, min(14.0, p92 * 0.22))
     active = sm > thr
-    segs = []
+    raw_segs = []
     in_seg = False
     start = 0
     for y, a in enumerate(active):
@@ -109,16 +125,32 @@ def _segment_lines(ink_u8: np.ndarray) -> List[np.ndarray]:
         elif not a and in_seg:
             in_seg = False
             if (y - start) >= 14:
-                segs.append((start, y))
+                raw_segs.append((start, y))
     if in_seg and (len(active) - start) >= 14:
-        segs.append((start, len(active)))
+        raw_segs.append((start, len(active)))
+
+    # Split any accidentally merged double-line band at its minimum row valley
+    segs = []
+    heights = [y2 - y1 for y1, y2 in raw_segs]
+    med_h = float(np.median(heights)) if heights else 36.0
+    for y1, y2 in raw_segs:
+        bh = y2 - y1
+        if bh > max(72.0, med_h * 1.75):
+            mid = sm[y1 + int(bh * 0.25):y2 - int(bh * 0.25)]
+            if len(mid) > 0:
+                sp = y1 + int(bh * 0.25) + int(np.argmin(mid))
+                if sp - y1 >= 14 and y2 - sp >= 14:
+                    segs.append((y1, sp))
+                    segs.append((sp, y2))
+                    continue
+        segs.append((y1, y2))
 
     crops: List[np.ndarray] = []
     for y1, y2 in segs:
         yy1 = max(0, my + y1 - 8)
         yy2 = min(h, my + y2 + 8)
-        strip = ink_u8[yy1:yy2, mx:w - mx]
-        d_s = strip < 175
+        strip = ink_u8[yy1:yy2, mx:int(w * 0.88)]
+        d_s = strip < ink_thr
         cols = np.where(d_s.sum(axis=0) >= 2)[0]
         if len(cols) < 20:
             continue
