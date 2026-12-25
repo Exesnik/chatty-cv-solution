@@ -95,8 +95,9 @@ def _extract_ink_gray(sheet_bgr: np.ndarray) -> np.ndarray:
 def _segment_lines(ink_u8: np.ndarray) -> List[np.ndarray]:
     h, w = ink_u8.shape
     mx, my = int(w * 0.06), int(h * 0.04)
-    # Exclude the red margin side (keep left 82% of sheet where equations sit)
-    roi = ink_u8[my:h - my, mx:int(w * 0.88)]
+    # Exclude the red margin side (keep left 84% of sheet where equations sit)
+    right_lim = int(w * 0.84)
+    roi = ink_u8[my:h - my, mx:right_lim]
     # Adaptive dark-ink mask: robust to both dark pen and faint/overexposed pencil!
     paper_p = float(np.percentile(roi, 80))
     # Faint blue-grid residual stays near paper_p; real strokes drop noticeably lower
@@ -149,7 +150,7 @@ def _segment_lines(ink_u8: np.ndarray) -> List[np.ndarray]:
     for y1, y2 in segs:
         yy1 = max(0, my + y1 - 8)
         yy2 = min(h, my + y2 + 8)
-        strip = ink_u8[yy1:yy2, mx:int(w * 0.88)]
+        strip = ink_u8[yy1:yy2, mx:right_lim]
         d_s = strip < ink_thr
         cols = np.where(d_s.sum(axis=0) >= 2)[0]
         if len(cols) < 20:
