@@ -1,10 +1,10 @@
 {
   "mode": "light_asd",
-  "win_frames": 20,
+  "win_frames": 16,
   "sample_fps": 25.0,
   "crop_size": 112,
-  "crop_factor": 0.7,
-  "threshold": 0.12,
+  "crop_factor": 1.0,
+  "threshold": 0.075,
   "logit_bias": 0.0,
   "temperature": 1.0,
   "model": "Junhua-Liao/Light-ASD pretrain_AVA_CVPR.model (MIT, AVA-ActiveSpeaker)"
