@@ -58,24 +58,50 @@ def _preprocess(path: str, img_size: int, mean: np.ndarray, std: np.ndarray) -> 
 
 def run(inp: str, out: str, variant: str = "av") -> int:
     seed_everything(0)
-    onnx_file = check_model_exists(model_path("age.onnx"))
-    if onnx_file is None:
-        return NOT_IMPLEMENTED_CODE
-
     cfg = _load_config(model_path("age_config.json"))
     classes: List[str] = list(cfg["classes"])
-    img_size = int(cfg["img_size"])
-    mean = np.asarray(cfg["mean"], dtype=np.float32).reshape(1, 1, 3)
-    std = np.asarray(cfg["std"], dtype=np.float32).reshape(1, 1, 3)
+    default_mean = cfg["mean"]
+    default_std = cfg["std"]
     logit_bias = np.asarray(cfg["logit_bias"], dtype=np.float32).reshape(1, -1)
     temperature = max(float(cfg.get("temperature", 1.0)), 1e-4)
     batch_size = max(1, int(cfg.get("batch_size", 32)))
 
-    sess = make_ort_session(onnx_file, num_threads=1)
-    input_name = sess.get_inputs()[0].name
+    ens_cfg = cfg.get("ensemble")
+    if ens_cfg:
+        models = []
+        for entry in ens_cfg:
+            mf = check_model_exists(model_path(entry["model"]))
+            if mf is None:
+                return NOT_IMPLEMENTED_CODE
+            sz = int(entry.get("img_size", cfg["img_size"]))
+            m = tuple(float(x) for x in entry.get("mean", default_mean))
+            s = tuple(float(x) for x in entry.get("std", default_std))
+            w = float(entry.get("weight", 1.0))
+            sess = make_ort_session(mf, num_threads=1)
+            models.append((sess, sess.get_inputs()[0].name, sz, m, s, w))
+        total_w = sum(x[5] for x in models) or 1.0
+    else:
+        onnx_file = check_model_exists(model_path("age.onnx"))
+        if onnx_file is None:
+            return NOT_IMPLEMENTED_CODE
+        sz = int(cfg["img_size"])
+        m = tuple(float(x) for x in default_mean)
+        s = tuple(float(x) for x in default_std)
+        sess = make_ort_session(onnx_file, num_threads=1)
+        models = [(sess, sess.get_inputs()[0].name, sz, m, s, 1.0)]
+        total_w = 1.0
 
     img_dir = os.path.join(inp, "img")
     files = sorted(fn for fn in os.listdir(img_dir) if fn.lower().endswith((".jpg", ".jpeg", ".png")))
+    unique_specs = sorted({(sz, m, s) for _, _, sz, m, s, _ in models})
+    spec_arrays = {
+        spec: (
+            spec[0],
+            np.asarray(spec[1], dtype=np.float32).reshape(1, 1, 3),
+            np.asarray(spec[2], dtype=np.float32).reshape(1, 1, 3),
+        )
+        for spec in unique_specs
+    }
 
     os.makedirs(os.path.dirname(os.path.abspath(out)) or ".", exist_ok=True)
     with open(out, "w", newline="", encoding="utf-8") as g:
@@ -83,11 +109,33 @@ def run(inp: str, out: str, variant: str = "av") -> int:
         w.writerow(["id", "age_group"])
         for start in range(0, len(files), batch_size):
             chunk = files[start:start + batch_size]
-            batch = np.stack(
-                [_preprocess(os.path.join(img_dir, fn), img_size, mean, std) for fn in chunk],
-                axis=0,
-            )
-            logits = sess.run(None, {input_name: batch})[0]
+            paths = [os.path.join(img_dir, fn) for fn in chunk]
+            batches = {}
+            if len(unique_specs) == 1:
+                spec = unique_specs[0]
+                sz, mean_arr, std_arr = spec_arrays[spec]
+                batches[spec] = np.stack([_preprocess(p, sz, mean_arr, std_arr) for p in paths], axis=0)
+            else:
+                raw_imgs = [read_image_bgr(p) for p in paths]
+                for spec in unique_specs:
+                    sz, mean_arr, std_arr = spec_arrays[spec]
+                    arrs = []
+                    for img in raw_imgs:
+                        if img is None:
+                            arrs.append(np.zeros((3, sz, sz), dtype=np.float32))
+                            continue
+                        rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+                        h, wi = rgb.shape[:2]
+                        if h != sz or wi != sz:
+                            interp = cv2.INTER_AREA if (h > sz or wi > sz) else cv2.INTER_LINEAR
+                            rgb = cv2.resize(rgb, (sz, sz), interpolation=interp)
+                        a = (rgb.astype(np.float32) * (1.0 / 255.0) - mean_arr) / std_arr
+                        arrs.append(np.transpose(a, (2, 0, 1)))
+                    batches[spec] = np.stack(arrs, axis=0)
+            logits = None
+            for sess, input_name, sz, m, s, wt in models:
+                out_l = sess.run(None, {input_name: batches[(sz, m, s)]})[0] * (wt / total_w)
+                logits = out_l if logits is None else (logits + out_l)
             adj = (logits / temperature) + logit_bias
             preds = np.argmax(adj, axis=1)
             for fn, idx in zip(chunk, preds):

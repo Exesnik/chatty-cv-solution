@@ -2,68 +2,39 @@
 
 Открытый репозиторий с решением тестового задания **инженера компьютерного зрения** для настольного робота-собеседника **Chatty (CrazyBots)**.
 
-> **Целевая платформа:** `linux/arm64`, **Raspberry Pi 5** (опционально Hailo-8, HailoRT 4.23), запуск **полностью офлайн** (`--network none`, `--read-only`, `--tmpfs /tmp:size=2g`).  
+> **Целевая платформа:** `linux/arm64`, **Raspberry Pi 5**, запуск **полностью офлайн** (`--network none`, `--read-only`, `--tmpfs /tmp:size=2g`).  
 > **Дедлайн сдачи:** 15 января 2027.  
-> **Итоговый артефакт:** контейнерный образ `solution.tar.gz` (`chatty-cv-solution:latest`, ≤ 3 ГБ), ответы на `test`, отчёт [`results.md`](results.md) и список данных/весов [`TRAINING.md`](TRAINING.md).
+> **Итоговый артефакт:** контейнерный образ `solution.tar.gz` (`chatty-cv-solution:latest`, ≤ 3 ГБ), веса ONNX в GitHub Release [`v1.0-models`](https://github.com/Exesnik/chatty-cv-solution/releases/tag/v1.0-models), ответы на `test`, отчёт [`results.md`](results.md) и список данных/весов [`TRAINING.md`](TRAINING.md).
 
 ---
 
-## О тестовом задании
+## Архитектура финального решения (CPU-only ONNX Runtime, FP32)
 
-Робот Chatty видит людей камерой `640×480` (широкоугольная оптика, расфокус, смаз, шум сенсора, JPEG-сжатие — моделируется `build/robot_camera.py`, профиль `candidate`). На скрытых данных используются другие люди, сцены, источники и параметры искажений.
+| Тип | Задача | Модель (в `solution/models/`) | Размер | Ключевое |
+|---|---|---|---:|---|
+| **Обязательно** | `asd` (`av` — звук+видео) | `light_asd_av.onnx` (`Light-ASD`, `pretrain_AVA_CVPR`, `W=16`, `cf=1.0`) | 4.11 МБ | Строго причинное окно `≤ t` (проверка склейкой: `0.000000`) |
+| **Обязательно** | `asd` (`v` — только видео) | `light_asd_v.onnx` (`Light-ASD`, `pretrain_AVA_CVPR`, `W=12`, `cf=1.0`) | 2.19 МБ | Строго причинное окно `≤ t` (без GRU, `0.000000`) |
+| **Обязательно** | `age` | `age.onnx` (`mobilenetv3_small_100@128`, Apache-2.0) | 6.09 МБ | `1.14 мс` ORT (~`3.4 мс` Pi 5), `5.19/10` (4/5 PASS), bias `[0,0,0]` |
+| **Обязательно** | `mood` | `mood_v8s.onnx` + `mood_v7s.onnx` + `mood_v5l.onnx` (`z-score` ансамбль) | 29.02 МБ | `4.73 мс` ORT (~`12–14 мс` Pi 5), `RAF-DB` prior bias |
+| **Модуль** | `gestures` | `gestures.onnx` (`mobilenetv3_large_100@160`, Apache-2.0) | 16.85 МБ | `3.74 мс` ORT (~`11 мс` Pi 5), **`8.38/10` (3/3 PASS)** |
+| **Модуль** | `notebook` | `notebook_crnn.onnx` (Pure 1D-Conv CTC `64×384`, Apache-2.0/MIT/OFL) | 5.33 МБ | `178 мс/лист` (лимит `5000 мс`), 40/40 строк на `dev` |
+| **Модуль** | `pose` | `pose.onnx` (`yolo11s-pose@640`, AGPL-3.0) | 40.00 МБ | **`7.66/10` (2/2 PASS)**; на Pi 5 риск превышения лимита `120 мс` |
+| — | `teach`, `lips` | не реализованы | — | Корректный выход с кодом **`3`** |
 
-### Задачи и ограничения (0–100 баллов)
-
-| Тип | Задача | Вес | CPU / RAM | Лимит времени на Pi 5 (+20 с старт) | Главные метрики (порог → цель) |
-|---|---|---:|---|---|---|
-| **Обязательно** | `asd` (`av` — звук+видео) | 12 | 1 / 1 ГБ | ≤ длительности видео | `bal. acc ≥ 0.82 → 0.90`, `mAP ≥ 0.85 → 0.93`, **строго только прошлое** |
-| **Обязательно** | `asd` (`v` — только видео) | 18 | 1 / 1 ГБ | ≤ длительности видео | `bal. acc ≥ 0.72 → 0.82`, `mAP ≥ 0.50 → 0.75`, **строго только прошлое** |
-| **Обязательно** | `age` (`child`/`teen`/`adult`) | 15 | 1 / 1 ГБ | ≤ 10 мс/лицо | `bal. acc ≥ 0.68 → 0.85`, `recall child ≥ 0.85`, `race gap ≤ 0.05` |
-| **Обязательно** | `mood` (`calm`/`happy`/`sad`/`angry`) | 15 | 1 / 1 ГБ | ≤ 10 мс/лицо | `macro F1 ≥ 0.65 → 0.80`, `calm→sad/angry ≤ 0.10`, gaps `≤ 0.08` |
-| Модуль (лучшие 2 из 5) | `pose` (COCO 17 keypoints) | 10 | 2 / 2 ГБ | ≤ 60 мс/кадр | `AP ≥ 0.50 → 0.62`, `AP50 ≥ 0.78 → 0.88` |
-| Модуль | `gestures` (9 жестов + `no_gesture`) | 10 | 1 / 1 ГБ | ≤ 30 мс/кадр | `macro F1 ≥ 0.90 → 0.97`, `palm F1 ≥ 0.95`, `FP no_gesture ≤ 0.02` |
-| Модуль | `teach` (12×5 few-shot + `unknown`) | 10 | 1 / 1 ГБ | ≤ 5 с/предмет, ≤ 50 мс/фото | `known acc ≥ 0.45 → 0.80`, `unknown acc. ≤ 0.20` |
-| Модуль | `notebook` (опционально) | — | 2 / 2 ГБ | ≤ 5 с/лист | `exact ≥ 0.95`, `wrong F1 ≥ 0.90` |
-| Модуль | `lips` (опционально) | — | 2 / 2 ГБ | ≤ длительности видео | `WER ≤ 0.35 → 0.15` |
-| Инфраструктура | Скорость | 15 | — | порог `1.0×`, цель `0.5×` | умножается на `min(1, качество / 6)` |
-| Инфраструктура | Отчёт + `TRAINING.md` | 5 | — | — | честные замеры, разбор ошибок, лицензии |
-
-### Ключевые правила
-1. **Не обучать на `test`**. Для обучения используются `dev` и открытые обучающие выборки (из AVA-ActiveSpeaker исключены фильмы `data/asd/test/manifest.tsv`).
-2. **Строгая причинность для `asd`**: решение в момент `t` зависит только от данных до `t` (+ ≤ 0.2 с допуска). Автопроверка склейкой клипов требует совпадения ≥ 99% строк (оценка `score` ±0.05, `speaking` точно).
-3. **Детерминизм**: одинаковый вход → одинаковый выход.
-4. **Прозрачность**: все наборы данных и сторонние готовые веса фиксируются в [`TRAINING.md`](TRAINING.md). В репозитории и контейнере **нет** самих датасетов и разметок.
-5. **Контейнер**: нереализованные задачи завершаются с кодом `3` и ничего не пишут в `/out`.
-
----
-
-## Выбранная архитектура и стратегия
-
-Фокус на **CPU-инференс на Raspberry Pi 5** (ONNX Runtime, FP32/INT8, детерминированный, без тяжёлых фреймворков в контейнере):
-
-- **`age` (обязательно):** компактный CNN (`MobileNetV3-Small` / `EfficientNet-Lite0` / `ShuffleNetV2`) → ONNX INT8, обучение в Google Colab с аугментациями камеры робота (`robot_camera_aug.py`), балансировкой классов/расовых групп и подбором температур/приоров для `recall child ≥ 0.85` и `worst race gap ≤ 0.05`.
-- **`mood` (обязательно):** компактный CNN (`MobileNetV3-Small` / `EfficientNet-Lite0`) → ONNX INT8, обучение на `dev` + открытых разрешённых данных (без пересечений с `test`), калибровка порога для подавления ложных `sad`/`angry` на `calm`.
-- **`asd` (`av` и `v`, обязательно):** **строго причинная** модель на уже данных боксах `faces.csv` (без дорогого face detection):
-  - `v`: лёгкий causal 2D-энкодер кропов лица/рта + causal GRU/TCN буфер по `face_id` (сброс при разрыве > 0.2 с).
-  - `av`: то же + причинный аудио-энкодер (log-mel / энергия / лёгкий causal audio CNN / Silero-VAD признаки на 16 кГц окне строго `≤ t`).
-- **Модули (берём 2 лучших; планируем сделать `pose`, `teach` и при запасе времени `gestures`):**
-  - `pose`: лёгкая модель COCO 17 keypoints с коммерчески дружелюбной лицензией (предпочтительно Apache-2.0, например `RTMPose-s/t` или `MoveNet`; сравниваем качество/скорость).
-  - `teach`: лёгкий эмбеддер (`MobileNetV3-Large` / `EfficientNet-B0` / `DINOv2-small` INT8) + L2-нормализованные прототипы + калиброванный косинусный порог для `unknown`.
-  - `gestures`: (опционально 3-й модуль) лёгкий классификатор/детектор жестов на HaGRIDv2.
+Суммарный размер 9 финальных `.onnx` моделей — **103.6 МБ** (весь образ `solution.tar.gz` много меньше лимита `3 ГБ`).  
+Полный честный перечень наборов данных и сторонних весов — в [`TRAINING.md`](TRAINING.md).  
+Итоговые метрики `tools/metrics.py`, анализ скорости на Pi 5 и разбор ошибок — в [`results.md`](results.md).
 
 ---
 
 ## Статус выполнения
 
 - [x] Разбор ТЗ, метрик, лицензий и ограничений Raspberry Pi 5
-- [x] Инициализация открытого git-репозитория и каркаса `/solution/run`
-- [x] Сборка `linux/arm64` Docker-образа через GitHub Actions (`ubuntu-24.04-arm`)
-- [ ] Подготовка данных для обучения (Colab / Google Drive) и загрузка клипов `asd`
-- [ ] Обучение, квантизация и оценка `age` и `mood`
-- [ ] Реализация и оценка модулей `pose` и `teach` (и `gestures` при запасе времени)
-- [ ] Обучение, квантизация и проверка причинности `asd` (`av` и `v`)
-- [ ] Полный прогон `tools/check_submission.py`, заполнение `results.md` и `TRAINING.md`
-- [ ] Публикация `solution.tar.gz` и отправка ссылки
+- [x] Быстрые FP32 модели `age` (`1.14 мс`), `mood` (`4.73 мс`), `gestures` (`3.74 мс`), `asd` (`W=16/12, cf=1.0`)
+- [x] Проверка строгой причинности и детерминизма `asd` (`av` и `v`): `max_score_diff = 0.000000`
+- [x] Модули `gestures` (`8.38/10`, 3/3 PASS), `notebook` (`178 мс/лист`) и `pose` (`7.66/10`, 2/2 PASS)
+- [x] Честная документация [`TRAINING.md`](TRAINING.md) и отчёт [`results.md`](results.md)
+- [x] Публикация весов в GitHub Release `v1.0-models` и нативная сборка `linux/arm64` образа в GitHub Actions (`build-arm64.yml`)
 
 ---
 
@@ -71,43 +42,34 @@
 
 ```text
 chatty-cv-solution/
-├── README.md                  # Описание задания, архитектура, статус, запуск
+├── README.md                  # Описание решения, состав моделей, воспроизведение
 ├── LICENSE                    # Лицензия MIT на код решения
-├── results.md                 # Итоговый отчёт (шаблон results_template.md)
+├── results.md                 # Итоговый отчёт с метриками tools/metrics.py и разбором ошибок
 ├── TRAINING.md                # Полный реестр датасетов и готовых весов
 ├── docker/
 │   ├── Dockerfile             # linux/arm64 CPU-only образ (ONNX Runtime)
-│   └── requirements.txt       # Зафиксированные зависимости для контейнера
+│   └── requirements.txt       # Зафиксированные зависимости контейнера
 ├── solution/
 │   ├── run                    # Точка входа /solution/run <task> /in /out/<file> [--variant av|v]
 │   ├── common.py              # Детерминизм, ONNX-сессии, IO
-│   ├── models/                # Локальные .onnx веса (в .gitignore; пакуются в образ)
-│   └── tasks/                 # Реализации задач: age, mood, asd, pose, teach, gestures
+│   ├── models/                # *_config.json (сами .onnx подтягиваются из Release v1.0-models)
+│   └── tasks/                 # Реализации: age, mood, asd, gestures, notebook, pose (teach -> exit 3)
 ├── notebooks/                 # Ноутбуки обучения для Google Colab / Kaggle
-├── scripts/
-│   ├── robot_camera_aug.py    # Аугментации, имитирующие камеру Chatty (candidate + шире)
-│   ├── export_onnx.py         # Экспорт PyTorch → ONNX + динамическая INT8 квантизация
-│   └── eval_local.py          # Локальная проверка /solution/run через tools/metrics.py
+├── scripts/                   # Генераторы ноутбуков, локальная оценка eval_local.py, тест причинности
 └── .github/workflows/
     └── build-arm64.yml        # Нативная сборка linux/arm64 образа на ubuntu-24.04-arm
 ```
 
----
-
 ## Как воспроизвести
 
-### 1. Сборка образа `linux/arm64`
-Локально (Docker + Buildx):
 ```bash
+# Сборка образа linux/arm64 (после скачивания .onnx из Release v1.0-models в solution/models/)
 docker buildx build --platform linux/arm64 -f docker/Dockerfile -t chatty-cv-solution:latest --load .
 docker save chatty-cv-solution:latest | gzip > solution.tar.gz
-```
-Либо автоматически через GitHub Actions: workflow `build-arm64` собирает образ нативно на `ubuntu-24.04-arm`.
 
-### 2. Проверка официальным скриптом задания
-```bash
+# Полная проверка официальным скриптом задания
 python tools/check_submission.py solution.tar.gz
-```
 
-### 3. Обучение (Google Colab / Kaggle)
-Ноутбуки в папке [`notebooks/`](notebooks/) предназначены для запуска в Colab (T4) или Kaggle (P100/T4). Данные задания (`data/*/dev`) в репозиторий не загружаются — они подключаются из личного Google Drive. **Выборка `test` в обучении не используется.**
+# Проверка причинности и детерминизма ASD
+python scripts/test_asd_causality.py
+```

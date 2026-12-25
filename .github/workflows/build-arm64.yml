@@ -36,7 +36,7 @@ jobs:
           ARCH=$(docker image inspect -f '{{.Architecture}}' chatty-cv-solution:latest)
           echo "Image arch: $ARCH"
           test "$ARCH" = "arm64"
-          for T in lips notebook teach; do
+          for T in lips teach; do
             set +e
             docker run --rm --network none --read-only --tmpfs /tmp:size=64m chatty-cv-solution:latest /solution/run "$T" /tmp /tmp/out.csv
             RC=$?

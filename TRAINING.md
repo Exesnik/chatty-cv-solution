@@ -6,29 +6,36 @@ List EVERYTHING the image uses or was trained on, including third-party pretrain
 ## Наборы данных / Datasets
 | название / name | ссылка / link | версия, части (train/val/...) | для какой задачи | лицензия |
 |---|---|---|---|---|
-| **FairFace** (`HuggingFaceM4/FairFace`, `0.25`) | https://huggingface.co/datasets/HuggingFaceM4/FairFace | **`train` split only** (~86 744 фото; `val` / `test` не использовались) | `age` | CC BY 4.0 |
-| **CREMA-D** (через `data/mood/dev/` архива задания) | https://github.com/CheyneyComputerScience/CREMA-D | только `data/mood/dev/` (разбиение `train`/`val` строго по `actor`; `test` актёры не использовались) | `mood` | ODbL / DbCL |
-| **COCO 2017** (косвенно, через готовые веса `yolo11s-pose.pt`) | https://cocodataset.org/ | train2017 (авторы Ultralytics) | `pose` | CC BY 4.0 (разметка) |
-| **HaGRIDv2** (косвенно, через готовые веса `YOLOv10n_gestures.pt`) | https://github.com/hukenovs/hagrid | полный train HaGRIDv2 (авторы `hukenovs/hagrid`) | `gestures` | Лицензия HaGRID (CC BY-SA 4.0-совместимая) |
-| **AVA-ActiveSpeaker / TalkSet** (косвенно, через готовые веса `Light-ASD`) | https://github.com/Junhua-Liao/Light-ASD | `finetuning_TalkSet.model` (TalkSet: LRS3 + VoxCeleb2; предобучено на AVA-ActiveSpeaker `train` авторами Light-ASD) | `asd` (`av` и `v`) | MIT (код/веса Light-ASD); CC BY 4.0 (разметка AVA) |
-| **CORe50** (только для оценки отложенного модуля `teach`, в образ не входит) | https://vlomonaco.github.io/core50/ | `dev` / `test` (не использовался для обучения) | *(не сдаётся)* | CC BY 4.0 |
+| **FairFace** (`HuggingFaceM4/FairFace`, `0.25`) | https://huggingface.co/datasets/HuggingFaceM4/FairFace | **`train` split only** (~86 744 фото; `val` / `test` не использовались) | `age` (`age.onnx`); replay в `mood_v5l.onnx` | CC BY 4.0 |
+| **RAF-DB** (`deanngkl/raf-db-7emotions`) | https://huggingface.co/datasets/deanngkl/raf-db-7emotions | RGB эмоции (neutral→calm, happiness→happy, sadness→sad, anger/disgust→angry; пересечений с CREMA-D нет) | `mood` (`mood_v8s.onnx`, `mood_v7s.onnx`, `mood_v5l.onnx`) | Non-commercial research *(отмечено в `results.md`)* |
+| **FER-2013** (`DerrickUnleashed/FER-2013`, `icml_face_data.csv`) | https://huggingface.co/datasets/DerrickUnleashed/FER-2013 | ~26.8k лиц (4 класса; пересечений с CREMA-D нет) | `mood` (`mood_v7s.onnx`, `mood_v5l.onnx`) | CC0 / Public Domain (Kaggle ICML 2013) |
+| **CREMA-D** (через `data/mood/dev/` архива задания) | https://github.com/CheyneyComputerScience/CREMA-D | только `data/mood/dev/` (actor-aware split внутри `dev`; `test` актёры не использовались) | `mood` (`mood_v8s.onnx`, `mood_v7s.onnx`, `mood_v5l.onnx`) | ODbL / DbCL |
+| **HaGRIDv2** (`testdummyvt/hagRIDv2_512px`) | https://huggingface.co/datasets/testdummyvt/hagRIDv2_512px | **`train` split** (237 равномерных паркет-шардов по всем 10 классам Chatty + доп. скан `no_gesture`) | `gestures` (`gestures.onnx`) | CC BY-SA 4.0-совм. (HaGRID) |
+| **HaGRID `no_gesture`** (`cj-mills/hagrid-classification-512p-no-gesture-150k`) | https://huggingface.co/datasets/cj-mills/hagrid-classification-512p-no-gesture-150k | добор класса `no_gesture` | `gestures` (`gestures.onnx`) | CC BY-SA 4.0 |
+| **Данные `data/gestures/dev/`** (архив задания) | архив тестового задания | только `dev` (Stage 2 адаптация под кадрирование Chatty 4:3; `test` не использовался) | `gestures` (`gestures.onnx`) | согласно лицензии задания |
+| **Google Fonts** (47 рукописных шрифтов) | https://github.com/google/fonts | синтетический рендер арифметических строк + тетрадной клетки | `notebook` (`notebook_crnn.onnx`) | SIL OFL / Apache-2.0 |
+| **MNIST** (`torchvision.datasets.MNIST`) | http://yann.lecun.com/exdb/mnist/ | **`train` split only** (цифры 0–9 для синтетических примеров) | `notebook` (`notebook_crnn.onnx`) | CC BY-SA 3.0 |
+| **AVA-ActiveSpeaker** (косвенно, через готовые веса `Light-ASD`) | https://github.com/Junhua-Liao/Light-ASD | `pretrain_AVA_CVPR.model` (обучено авторами Light-ASD на AVA-ActiveSpeaker `train`) | `asd` (`av` и `v`) | MIT (код/веса Light-ASD); CC BY 4.0 (разметка AVA) |
+| **COCO 2017 Keypoints** (косвенно, через готовые веса `yolo11s-pose.pt`) | https://cocodataset.org/ | `train2017` (авторы Ultralytics) | `pose` (`pose.onnx`) | CC BY 4.0 (разметка) |
 
 ## Готовые веса / Pretrained weights
 | модель / model | ссылка / link | на каких данных учена (по описанию авторов) | для какой задачи | лицензия |
 |---|---|---|---|---|
-| `timm/mobilenetv3_large_100` | https://huggingface.co/timm/mobilenetv3_large_100.ra_in1k | ImageNet-1k (инициализация, далее дообучена на FairFace `train`) | `age` | Apache-2.0 |
-| `HSEmotion enet_b0_8_best_afew.pt` (`tf_efficientnet_b0`) | https://github.com/av-savchenko/face-emotion-recognition | AffectNet (8 эмоций, инициализация, далее дообучена на `data/mood/dev/`) | `mood` | Apache-2.0 |
-| `Junhua-Liao/Light-ASD` (`finetuning_TalkSet.model` / `pretrain_AVA_CVPR.model`) | https://github.com/Junhua-Liao/Light-ASD | AVA-ActiveSpeaker train + TalkSet (VoxCeleb2 + LRS3) — используется со **строго причинным окном `[t − 0.8 с, t]`** | `asd` (`av` и `v`) | MIT |
-| `Ultralytics yolo11s-pose.pt` (экспорт ONNX `@640`) | https://github.com/ultralytics/ultralytics | COCO Keypoints 2017 (`train`) | `pose` | **AGPL-3.0** *(отмечено в отчёте `results.md`)* |
-| `hukenovs/hagrid YOLOv10n_gestures.pt` (экспорт ONNX `@416`) | https://github.com/hukenovs/hagrid | HaGRIDv2 (34 класса, отображены в 9 жестов Chatty + `no_gesture`) | `gestures` | HaGRID / AGPL-3.0 (Ultralytics YOLOv10) *(отмечено в `results.md`)* |
+| `timm/mobilenetv3_small_100` | https://huggingface.co/timm/mobilenetv3_small_100.lamb_in1k | ImageNet-1k (инициализация, далее дообучена на FairFace `train` / RAF-DB / FER-2013 / `mood/dev`) | `age` (`age.onnx`), `mood` (`mood_v8s.onnx`, `mood_v7s.onnx`) | Apache-2.0 |
+| `timm/mobilenetv3_large_100` | https://huggingface.co/timm/mobilenetv3_large_100.ra_in1k | ImageNet-1k (инициализация, далее дообучена на HaGRIDv2 `train` + `gestures/dev`, либо RAF-DB/FER-2013/FairFace/`mood/dev`) | `gestures` (`gestures.onnx`), `mood` (`mood_v5l.onnx`) | Apache-2.0 |
+| `HSEmotion enet_b2_8.pt` (`tf_efficientnet_b2`, **только учитель для KD**) | https://github.com/av-savchenko/face-emotion-recognition | AffectNet (8 эмоций; использован **только** как учитель мягких вероятностей при обучении `mood_v5l.onnx`, в контейнер не входит) | `mood` (`mood_v5l.onnx`, KD teacher) | Apache-2.0 |
+| `Junhua-Liao/Light-ASD` (`pretrain_AVA_CVPR.model`) | https://github.com/Junhua-Liao/Light-ASD | AVA-ActiveSpeaker `train` — в контейнере обёрнуто в **строго причинное скользящее окно** (`W=16` `av`, `W=12` `v`, `crop_factor=1.0`, только прошлое `≤ t`) | `asd` (`light_asd_av.onnx`, `light_asd_v.onnx`) | MIT |
+| `Ultralytics yolo11s-pose.pt` (экспорт ONNX `@640`) | https://github.com/ultralytics/ultralytics | COCO Keypoints 2017 (`train2017`) | `pose` (`pose.onnx`) | **AGPL-3.0** *(отмечено в `results.md`)* |
 
+> **Не вошли в образ (не сдаются, код выхода `3`):** `teach` (CORe50 / DINOv2 / MobilenetV3-Large) и `lips`.  
 > **Примечание о пересечениях:**  
-> - Для `pose` (`yolo11s-pose.pt`), `gestures` (`YOLOv10n_gestures.pt`) и `asd` (`Light-ASD`) используются готовые веса авторов, которые могли видеть исходные датасеты (COCO, HaGRIDv2, AVA-ActiveSpeaker). Мы честно указываем это в соответствии с `README.md` §6 и `SUBMISSION.md` §3.6; итоговое ранжирование организаторов выполняется на скрытых данных.  
-> - Модели `age` и `mood` обучались **строго без `test`**.
+> - Для `asd` (`pretrain_AVA_CVPR.model`) и `pose` (`yolo11s-pose.pt`) используются готовые веса авторов, которые обучались на `AVA-ActiveSpeaker train` и `COCO train2017` соответственно. Мы честно декларируем это согласно `SUBMISSION.md` §3.6; итоговое ранжирование выполняется на скрытых данных.  
+> - Для `age` (`age.onnx`), `mood` (`mood_*.onnx`), `gestures` (`gestures.onnx`) и `notebook` (`notebook_crnn.onnx`) все веса обучены нами (с инициализацией ImageNet-1k или с нуля для `notebook_crnn.onnx`).  
+> - Выборка **`test` не использовалась** ни для обучения, ни для подбора гиперпараметров/порогов ни в одной из задач (`logit_bias` для `age` равен `[0, 0, 0]`; `logit_bias` для `mood` вычислен аналитически из частот обучающей выборки `RAF-DB`: `-0.20 * log(p_c / max(p))`; `gesture_min_prob = 0.6` выбран строго на `gestures/dev`).
 
 ## Данные задания / Task data
-* Учили ли на `dev`: **да** (`mood`: дообучение с `actor`-aware `val` внутри `dev`; калибровка порогов `age`, `mood`, `gestures` — строго на `dev`).
-* На `test` учить нельзя: **`test` НЕ использовался ни для обучения, ни для выбора чекпоинтов ни в одной задаче.**
-* Из AVA-ActiveSpeaker использовали только train: **да** (при собственном baseline v1 учились только на `data/asd/dev`, фильмы `test` исключены; для финального Light-ASD используются готовые веса авторов, см. таблицу выше).
-* Фильмы `test` (`data/asd/test/manifest.tsv`) из обучения исключили: **да** (в собственном обучении v1); для готовых весов `Light-ASD` (`finetuning_TalkSet.model` / `pretrain_AVA_CVPR.model`) задекларировано выше.  
-  Films listed in `data/asd/test/manifest.tsv` were excluded from our own training: **yes** (v1 baseline). Pretrained `Light-ASD` weights are declared above.
+* Учили ли на `dev`: **да** (`mood`: дообучение с `actor`-split внутри `data/mood/dev/`; `gestures`: Stage 2 адаптация на `data/gestures/dev/` и калибровка `gesture_min_prob = 0.6` на `dev`).
+* На `test` учить нельзя: **`test` НЕ использовался ни для обучения, ни для выбора чекпоинтов, ни для калибровки порогов.**
+* Из AVA-ActiveSpeaker использовали только train: **да** (`pretrain_AVA_CVPR.model` обучен авторами `Light-ASD` на AVA-ActiveSpeaker `train`; собственный baseline v1 учился только на `data/asd/dev`).
+* Фильмы `test` (`data/asd/test/manifest.tsv`) из обучения исключили: **да** (в собственном обучении v1 и в `pretrain_AVA_CVPR.model` по описанию авторов Light-ASD: обучение только на AVA-ActiveSpeaker `train`).  
+  Films listed in `data/asd/test/manifest.tsv` were excluded from training: **yes**.
