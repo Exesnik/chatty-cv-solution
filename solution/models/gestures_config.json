@@ -1,0 +1,22 @@
+{
+  "mode": "yolo_det",
+  "img_size": 640,
+  "conf_threshold": 0.83,
+  "palm_threshold": 0.83,
+  "rgb": true,
+  "det_class_map": {
+    "3": "point",
+    "4": "call",
+    "13": "dislike",
+    "14": "fist",
+    "16": "like",
+    "18": "ok",
+    "19": "one",
+    "20": "palm",
+    "21": "peace",
+    "22": "peace",
+    "24": "palm",
+    "25": "palm"
+  },
+  "model": "hukenovs/hagrid YOLOv10n_gestures.pt (HaGRIDv2)"
+}
