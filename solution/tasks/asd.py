@@ -178,9 +178,169 @@ def _causal_audio_features(wav: np.ndarray, sr: int, t_s: float, win_s: float,
     return np.concatenate([mel_mean, np.array([np.log(rms + 1e-6), zcr], dtype=np.float32)], axis=0)
 
 
+def _run_light_asd(inp: str, out: str, is_av: bool, cfg: Dict) -> int:
+    """Strictly causal Light-ASD inference: reads ONLY video frames & audio samples <= t_s.
+
+    Maintains a per-face rolling buffer of past grayscale 112x112 crops (resampled to 25 Hz
+    causally by repeating/dropping frames with timestamp <= t_s) and extracts MFCC strictly
+    from audio[t - win_s : t].
+    """
+    import python_speech_features
+
+    onnx_name = "light_asd_av.onnx" if is_av else "light_asd_v.onnx"
+    onnx_file = check_model_exists(model_path(onnx_name))
+    if onnx_file is None:
+        return NOT_IMPLEMENTED_CODE
+
+    sess = make_ort_session(onnx_file, num_threads=1)
+    in_names = [i.name for i in sess.get_inputs()]
+
+    win_t = int(cfg.get("win_frames", 20))
+    crop_sz = int(cfg.get("crop_size", 112))
+    thr = float(cfg.get("threshold", 0.5))
+    temp = max(float(cfg.get("temperature", 1.0)), 1e-4)
+    bias = float(cfg.get("logit_bias", 0.0))
+    sr_target = 16000
+    a_len = win_t * 4  # 100 Hz MFCC => 4 MFCC frames per 25 Hz video frame
+
+    meta = json.load(open(os.path.join(inp, "meta.json"), encoding="utf-8"))
+    clips_meta = meta.get("clips", {})
+
+    by_clip: Dict[str, List[dict]] = {}
+    with open(os.path.join(inp, "faces.csv"), newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            by_clip.setdefault(row["clip_id"], []).append(row)
+
+    def crop_gray(frame_bgr: np.ndarray, x1: float, y1: float, x2: float, y2: float) -> np.ndarray:
+        H, W = frame_bgr.shape[:2]
+        cx, cy = 0.5 * (x1 + x2), 0.5 * (y1 + y2)
+        side = max(12.0, max(x2 - x1, y2 - y1) * 1.4)
+        ix1 = max(0, min(W - 1, int(round(cx - side * 0.5))))
+        iy1 = max(0, min(H - 1, int(round(cy - side * 0.5))))
+        ix2 = max(ix1 + 1, min(W, int(round(cx + side * 0.5))))
+        iy2 = max(iy1 + 1, min(H, int(round(cy + side * 0.5))))
+        c = frame_bgr[iy1:iy2, ix1:ix2]
+        if c.size == 0:
+            return np.zeros((crop_sz, crop_sz), dtype=np.float32)
+        g = cv2.cvtColor(c, cv2.COLOR_BGR2GRAY)
+        g = cv2.resize(g, (224, 224), interpolation=cv2.INTER_LINEAR)
+        # Official Light-ASD center crop 112x112 from 224x224
+        margin = (224 - crop_sz) // 2
+        return g[margin:margin + crop_sz, margin:margin + crop_sz].astype(np.float32)
+
+    os.makedirs(os.path.dirname(os.path.abspath(out)) or ".", exist_ok=True)
+    with open(out, "w", newline="", encoding="utf-8") as g_out:
+        w = csv.writer(g_out)
+        w.writerow(["clip_id", "t_s", "face_id", "score", "speaking"])
+
+        for clip_id in sorted(by_clip.keys()):
+            rows = by_clip[clip_id]
+            fps = float(clips_meta.get(clip_id, {}).get("fps", 25.0))
+            mp4 = os.path.join(inp, "clips", f"{clip_id}.mp4")
+            wav_path = os.path.join(inp, "clips", f"{clip_id}.wav")
+            wav, sr = _read_wav_mono(wav_path) if is_av else (np.zeros(0, dtype=np.float32), sr_target)
+
+            by_t: Dict[float, List[dict]] = {}
+            for r in rows:
+                by_t.setdefault(float(r["t_s"]), []).append(r)
+
+            cap = cv2.VideoCapture(mp4)
+            cur_idx = -1
+            # Keep last 2*fps frames strictly <= cur_idx in RAM for fast causal resampling
+            recent_frames: List[np.ndarray] = []
+            recent_max = max(30, int(round(fps * 1.4)))
+            recent_base_idx = 0
+
+            # Per-face box history: list of (t_s, x1, y1, x2, y2) strictly <= current t_s
+            box_hist: Dict[str, List[Tuple[float, float, float, float, float]]] = {}
+
+            for t_s in sorted(by_t.keys()):
+                target_idx = max(0, int(round(t_s * fps)))
+                while cur_idx < target_idx:
+                    ok, fr = cap.read()
+                    if not ok:
+                        break
+                    cur_idx += 1
+                    recent_frames.append(fr)
+                    if len(recent_frames) > recent_max:
+                        recent_frames.pop(0)
+                        recent_base_idx += 1
+
+                if not recent_frames:
+                    for r in sorted(by_t[t_s], key=lambda x: x["face_id"]):
+                        w.writerow([clip_id, r["t_s"], r["face_id"], "0.000", 0])
+                    continue
+
+                # Build causal MFCC ending strictly at t_s
+                if is_av:
+                    end_samp = max(0, min(len(wav), int(round(t_s * sr))))
+                    win_samp = int(round((win_t / 25.0) * sr))
+                    start_samp = end_samp - win_samp
+                    seg = np.zeros(win_samp, dtype=np.float32)
+                    if start_samp < 0:
+                        if end_samp > 0:
+                            seg[-end_samp:] = wav[:end_samp]
+                    else:
+                        seg = wav[start_samp:end_samp]
+                    # Scale back to int16 range expected by python_speech_features
+                    mfcc = python_speech_features.mfcc(
+                        (seg * 32768.0).astype(np.float32), sr, numcep=13, winlen=0.025, winstep=0.010
+                    ).astype(np.float32)
+                    if len(mfcc) < a_len:
+                        pad = np.zeros((a_len - len(mfcc), 13), dtype=np.float32)
+                        mfcc = np.concatenate([pad, mfcc], axis=0)
+                    else:
+                        mfcc = mfcc[-a_len:]
+
+                frame_rows = sorted(by_t[t_s], key=lambda x: x["face_id"])
+                for r in frame_rows:
+                    fid = r["face_id"]
+                    x1, y1, x2, y2 = float(r["x1"]), float(r["y1"]), float(r["x2"]), float(r["y2"])
+                    hist = box_hist.get(fid, [])
+                    if hist and (t_s - hist[-1][0]) > 0.25:
+                        hist = []
+                    hist.append((t_s, x1, y1, x2, y2))
+                    if len(hist) > 10:
+                        hist = hist[-10:]
+                    box_hist[fid] = hist
+
+                    # Assemble strictly causal past win_t crops at 25 Hz ending at t_s
+                    vis_seq = np.zeros((1, win_t, crop_sz, crop_sz), dtype=np.float32)
+                    for k in range(win_t):
+                        tk = t_s - (win_t - 1 - k) / 25.0
+                        if tk < 0.0:
+                            fk_idx = 0
+                        else:
+                            fk_idx = max(0, min(cur_idx, int(round(tk * fps))))
+                        rel = fk_idx - recent_base_idx
+                        rel = max(0, min(len(recent_frames) - 1, rel))
+                        # Pick closest past box <= tk (never future!)
+                        bx = hist[0]
+                        for h_item in hist:
+                            if h_item[0] <= tk + 1e-6:
+                                bx = h_item
+                            else:
+                                break
+                        vis_seq[0, k] = crop_gray(recent_frames[rel], bx[1], bx[2], bx[3], bx[4])
+
+                    if is_av:
+                        feed = {in_names[0]: mfcc[None, ...], in_names[1]: vis_seq}
+                    else:
+                        feed = {in_names[0]: vis_seq}
+                    logit = float(np.asarray(sess.run(None, feed)[0]).reshape(-1)[0])
+                    score = _sigmoid((logit / temp) + bias)
+                    w.writerow([clip_id, r["t_s"], fid, f"{score:.3f}", 1 if score >= thr else 0])
+
+            cap.release()
+    return 0
+
+
 def run(inp: str, out: str, variant: str = "av") -> int:
     seed_everything(0)
     is_av = (variant == "av")
+    cfg = _load_cfg("asd_av_config.json" if is_av else "asd_v_config.json")
+    if cfg.get("mode") == "light_asd":
+        return _run_light_asd(inp, out, is_av, cfg)
 
     if is_av:
         enc_path = check_model_exists(model_path("asd_av_enc.onnx")) or check_model_exists(model_path("asd_v_enc.onnx"))
