@@ -120,13 +120,14 @@ def main():
             "    prepare_asd.main(sub_dir)\n"
             "    return sub_dir\n"
             "\n"
-            "sub_dev = build_subset('dev', 2)\n"
-            "sub_test = build_subset('test', 2)\n"
+            "sub_dev = build_subset('dev', 1)\n"
+            "sub_test = build_subset('test', 1)\n"
             "print('Subsets built! dev/test clips ready.')\n"
         ),
         code_cell(
             "# 5. Запускаем наш ТОЧНЫЙ причинный _run_light_asd и меряем официальные метрики + калибруем порог!\n"
-            "sys.path.insert(0, '/tmp/chatty_repo/solution')\n"
+            "sys.modules.pop('common', None)\n"
+            "sys.path = ['/tmp/chatty_repo/solution'] + [p for p in sys.path if '/build' not in p]\n"
             "import tasks.asd as asd_mod\n"
             "import metrics as official_metrics\n"
             "\n"
