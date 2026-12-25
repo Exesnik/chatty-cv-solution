@@ -15,21 +15,38 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Download final ONNX weights from GitHub Release (if published)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v1.0-models --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "Found release v1.0-models, downloading .onnx weights..."
+            gh release download v1.0-models --repo "${{ github.repository }}" --dir solution/models --pattern "*.onnx" --clobber
+            ls -lh solution/models/
+          else
+            echo "No v1.0-models release yet — building skeleton image."
+          fi
+
       - name: Build linux/arm64 Docker image
         run: |
           docker build -f docker/Dockerfile -t chatty-cv-solution:latest .
 
-      - name: Verify architecture & basic entrypoint (unimplemented -> exit 3)
+      - name: Verify architecture, offline mode & unimplemented exit code 3
         run: |
           ARCH=$(docker image inspect -f '{{.Architecture}}' chatty-cv-solution:latest)
           echo "Image arch: $ARCH"
           test "$ARCH" = "arm64"
-          set +e
-          docker run --rm --network none --read-only --tmpfs /tmp:size=64m chatty-cv-solution:latest /solution/run lips /tmp /tmp/out.csv
-          RC=$?
-          set -e
-          echo "Unimplemented task exit code: $RC"
-          test "$RC" -eq 3
+          for T in lips notebook teach; do
+            set +e
+            docker run --rm --network none --read-only --tmpfs /tmp:size=64m chatty-cv-solution:latest /solution/run "$T" /tmp /tmp/out.csv
+            RC=$?
+            set -e
+            echo "Task $T exit code: $RC"
+            test "$RC" -eq 3
+          done
+          # Verify every bundled ONNX model loads in ARM64 onnxruntime offline!
+          docker run --rm --network none --read-only --tmpfs /tmp:size=128m chatty-cv-solution:latest \
+            python3 -c "import glob, onnxruntime as ort; files=sorted(glob.glob('/solution/models/*.onnx')); print('Bundled ONNX:', files); [ort.InferenceSession(f, providers=['CPUExecutionProvider']) for f in files]; print('ALL ONNX LOAD OK ON ARM64!')"
 
       - name: Save solution.tar.gz and check size limit (<= 3 GB)
         run: |
@@ -44,4 +61,4 @@ jobs:
         with:
           name: solution-arm64
           path: solution.tar.gz
-          retention-days: 7
+          retention-days: 14
