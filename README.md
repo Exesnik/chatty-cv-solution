@@ -15,13 +15,13 @@
 | **Обязательно** | `asd` (`av` — звук+видео) | `light_asd_av.onnx` (`Light-ASD`, `pretrain_AVA_CVPR`, `W=16`, `cf=1.0`) | 4.11 МБ | Строго причинное окно `≤ t` (проверка склейкой: `0.000000`) |
 | **Обязательно** | `asd` (`v` — только видео) | `light_asd_v.onnx` (`Light-ASD`, `pretrain_AVA_CVPR`, `W=12`, `cf=1.0`) | 2.19 МБ | Строго причинное окно `≤ t` (без GRU, `0.000000`) |
 | **Обязательно** | `age` | `age.onnx` (`mobilenetv3_small_100@128`, Apache-2.0) | 6.09 МБ | `1.14 мс` ORT (~`3.4 мс` Pi 5), `5.19/10` (4/5 PASS), bias `[0,0,0]` |
-| **Обязательно** | `mood` | `mood_v8s.onnx` + `mood_v7s.onnx` + `mood_v5l.onnx` (`z-score` ансамбль) | 29.02 МБ | `4.73 мс` ORT (~`12–14 мс` Pi 5), `RAF-DB` prior bias |
+| **Обязательно** | `mood` | `mood_v9_ca.onnx` + `mood_v9_cb.onnx` + `mood_v9_kb.onnx` (`3× mbv3s@128 z-score`, bias `[0,0,0,0]`) | 18.30 МБ | **`5.95/10` (3/4 PASS)**, `7.3 мс` e2e (100% RGB!) |
 | **Модуль** | `gestures` | `gestures.onnx` (`mobilenetv3_large_100@160`, Apache-2.0) | 16.85 МБ | `3.74 мс` ORT (~`11 мс` Pi 5), **`8.38/10` (3/3 PASS)** |
 | **Модуль** | `pose` | `pose_det.onnx` (`YOLOX-nano@416`) + `pose.onnx` (`RTMPose-s@256×192`, Apache-2.0) | 25.56 МБ | **`8.56/10` (2/2 PASS)**, `72.0 мс/кадр` e2e 2t Ryzen (**2.25× быстрее** `yolo11s`, **без AGPL-3.0!**) |
-| **Модуль** | `notebook` | `notebook_crnn.onnx` (Pure 1D-Conv CTC `64×384`, Apache-2.0/MIT/OFL) | 5.33 МБ | `178 мс/лист` (лимит `5000 мс`), `dev 0.8421 / test 0.7963` |
+| **Модуль** | `notebook` | `notebook_crnn.onnx` (Pure 1D-Conv CTC v4 `64×384`, Apache-2.0/MIT/OFL) | 5.33 МБ | `258 мс/лист` (лимит `5000 мс`), **`exact=0.9268, wrong F1=0.9119` (`3.30/10`)** |
 | — | `teach`, `lips` | не реализованы | — | Корректный выход с кодом **`3`** |
 
-Суммарный размер 10 финальных `.onnx` моделей — **89.16 МБ** (весь образ `solution.tar.gz` много меньше лимита `3 ГБ`, **ноль AGPL-3.0 зависимостей**).  
+Суммарный размер 10 финальных `.onnx` моделей — **78.43 МБ** (весь образ `solution.tar.gz` много меньше лимита `3 ГБ`, **ноль AGPL-3.0 зависимостей**).  
 Полный честный перечень наборов данных и сторонних весов — в [`TRAINING.md`](TRAINING.md).  
 Итоговые метрики `tools/metrics.py`, анализ скорости на Pi 5 и разбор ошибок — в [`results.md`](results.md).
 

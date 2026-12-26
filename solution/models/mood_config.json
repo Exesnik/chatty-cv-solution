@@ -19,29 +19,28 @@
   "combine": "zscore",
   "ensemble": [
     {
-      "model": "mood_v8s.onnx",
+      "model": "mood_v9_ca.onnx",
       "img_size": 128,
       "weight": 1.0
     },
     {
-      "model": "mood_v7s.onnx",
+      "model": "mood_v9_cb.onnx",
       "img_size": 128,
       "weight": 1.0
     },
     {
-      "model": "mood_v5l.onnx",
-      "img_size": 112,
+      "model": "mood_v9_kb.onnx",
+      "img_size": 128,
       "weight": 1.0
     }
   ],
   "logit_bias": [
-    0.0298,
     0.0,
-    0.1769,
-    0.0372
+    0.0,
+    0.0,
+    0.0
   ],
   "temperature": 1.0,
   "batch_size": 32,
-  "backbone": "3x MobileNetV3 FP32 z-score ensemble (mbv3s@128 RAF-DB + mbv3s@128 RAF-DB/FER-2013 + mbv3l@112 RAF-DB/FER-2013/FairFace KD from HSEmotion enet_b2_8)",
-  "bias_note": "RAF-DB training prior log-odds adjustment (-0.20 * log(p_c / max(p)))"
+  "backbone": "3x mobilenetv3_small_100@128 FP32 z-score ensemble (100% RGB AffectNet + RAF-DB + FairFace + mood/dev actor-split, sad & Asian balanced)"
 }
