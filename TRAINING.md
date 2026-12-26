@@ -16,7 +16,8 @@ List EVERYTHING the image uses or was trained on, including third-party pretrain
 | **Google Fonts** (47 рукописных шрифтов) | https://github.com/google/fonts | синтетический рендер арифметических строк + тетрадной клетки | `notebook` (`notebook_crnn.onnx`) | SIL OFL / Apache-2.0 |
 | **MNIST** (`torchvision.datasets.MNIST`) | http://yann.lecun.com/exdb/mnist/ | **`train` split only** (цифры 0–9 для синтетических примеров) | `notebook` (`notebook_crnn.onnx`) | CC BY-SA 3.0 |
 | **AVA-ActiveSpeaker** (косвенно, через готовые веса `Light-ASD`) | https://github.com/Junhua-Liao/Light-ASD | `pretrain_AVA_CVPR.model` (обучено авторами Light-ASD на AVA-ActiveSpeaker `train`) | `asd` (`av` и `v`) | MIT (код/веса Light-ASD); CC BY 4.0 (разметка AVA) |
-| **COCO 2017 Keypoints** (косвенно, через готовые веса `yolo11s-pose.pt`) | https://cocodataset.org/ | `train2017` (авторы Ultralytics) | `pose` (`pose.onnx`) | CC BY 4.0 (разметка) |
+| **COCO 2017** (косвенно, через готовые веса `YOLOX-nano` и `RTMPose-s`) | https://cocodataset.org/ | `train2017` (авторы Megvii YOLOX и OpenMMLab MMPose) | `pose` (`pose_det.onnx`, `pose.onnx`) | CC BY 4.0 (разметка) |
+| **Body7** (косвенно, через готовые веса `RTMPose-s`: COCO + AI Challenger + CrowdPose + MPII + Sub-JHMDB + Halpe + PoseTrack) | https://github.com/open-mmlab/mmpose | предобученные веса `rtmpose-s_simcc-body7` (авторы OpenMMLab) | `pose` (`pose.onnx`) | Apache-2.0 (веса); смешанные лицензии датасетов Body7 |
 
 ## Готовые веса / Pretrained weights
 | модель / model | ссылка / link | на каких данных учена (по описанию авторов) | для какой задачи | лицензия |
@@ -25,11 +26,13 @@ List EVERYTHING the image uses or was trained on, including third-party pretrain
 | `timm/mobilenetv3_large_100` | https://huggingface.co/timm/mobilenetv3_large_100.ra_in1k | ImageNet-1k (инициализация, далее дообучена на HaGRIDv2 `train` + `gestures/dev`, либо RAF-DB/FER-2013/FairFace/`mood/dev`) | `gestures` (`gestures.onnx`), `mood` (`mood_v5l.onnx`) | Apache-2.0 |
 | `HSEmotion enet_b2_8.pt` (`tf_efficientnet_b2`, **только учитель для KD**) | https://github.com/av-savchenko/face-emotion-recognition | AffectNet (8 эмоций; использован **только** как учитель мягких вероятностей при обучении `mood_v5l.onnx`, в контейнер не входит) | `mood` (`mood_v5l.onnx`, KD teacher) | Apache-2.0 |
 | `Junhua-Liao/Light-ASD` (`pretrain_AVA_CVPR.model`) | https://github.com/Junhua-Liao/Light-ASD | AVA-ActiveSpeaker `train` — в контейнере обёрнуто в **строго причинное скользящее окно** (`W=16` `av`, `W=12` `v`, `crop_factor=1.0`, только прошлое `≤ t`) | `asd` (`light_asd_av.onnx`, `light_asd_v.onnx`) | MIT |
-| `Ultralytics yolo11s-pose.pt` (экспорт ONNX `@640`) | https://github.com/ultralytics/ultralytics | COCO Keypoints 2017 (`train2017`) | `pose` (`pose.onnx`) | **AGPL-3.0** *(отмечено в `results.md`)* |
+| `Megvii-BaseDetection/YOLOX` (`yolox_nano.onnx@416`, зеркало `Heliosoph/yolox-onnx`) | https://huggingface.co/Heliosoph/yolox-onnx | COCO 2017 (`train2017`, детектор людей) | `pose` (`pose_det.onnx`) | **Apache-2.0** |
+| `OpenMMLab RTMPose-s` (`rtmpose-s.onnx@256×192`, зеркало `bukuroo/RTMPose-ONNX`) | https://huggingface.co/bukuroo/RTMPose-ONNX | Body7 (`COCO` + `AI Challenger` + `CrowdPose` + `MPII` + `Sub-JHMDB` + `Halpe` + `PoseTrack`) | `pose` (`pose.onnx`) | **Apache-2.0** |
 
 > **Не вошли в образ (не сдаются, код выхода `3`):** `teach` (CORe50 / DINOv2 / MobilenetV3-Large) и `lips`.  
 > **Примечание о пересечениях:**  
-> - Для `asd` (`pretrain_AVA_CVPR.model`) и `pose` (`yolo11s-pose.pt`) используются готовые веса авторов, которые обучались на `AVA-ActiveSpeaker train` и `COCO train2017` соответственно. Мы честно декларируем это согласно `SUBMISSION.md` §3.6; итоговое ранжирование выполняется на скрытых данных.  
+> - Для `asd` (`pretrain_AVA_CVPR.model`) и `pose` (`YOLOX-nano`, `RTMPose-s`) используются готовые веса авторов, которые обучались на `AVA-ActiveSpeaker train` и `COCO train2017` / `Body7` соответственно. Мы честно декларируем это согласно `SUBMISSION.md` §3.6; итоговое ранжирование выполняется на скрытых данных.  
+> - **Во всём образе НЕТ ни одной AGPL-3.0 зависимости!**  
 > - Для `age` (`age.onnx`), `mood` (`mood_*.onnx`), `gestures` (`gestures.onnx`) и `notebook` (`notebook_crnn.onnx`) все веса обучены нами (с инициализацией ImageNet-1k или с нуля для `notebook_crnn.onnx`).  
 > - Выборка **`test` не использовалась** ни для обучения, ни для подбора гиперпараметров/порогов ни в одной из задач (`logit_bias` для `age` равен `[0, 0, 0]`; `logit_bias` для `mood` вычислен аналитически из частот обучающей выборки `RAF-DB`: `-0.20 * log(p_c / max(p))`; `gesture_min_prob = 0.6` выбран строго на `gestures/dev`).
 

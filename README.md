@@ -17,11 +17,11 @@
 | **Обязательно** | `age` | `age.onnx` (`mobilenetv3_small_100@128`, Apache-2.0) | 6.09 МБ | `1.14 мс` ORT (~`3.4 мс` Pi 5), `5.19/10` (4/5 PASS), bias `[0,0,0]` |
 | **Обязательно** | `mood` | `mood_v8s.onnx` + `mood_v7s.onnx` + `mood_v5l.onnx` (`z-score` ансамбль) | 29.02 МБ | `4.73 мс` ORT (~`12–14 мс` Pi 5), `RAF-DB` prior bias |
 | **Модуль** | `gestures` | `gestures.onnx` (`mobilenetv3_large_100@160`, Apache-2.0) | 16.85 МБ | `3.74 мс` ORT (~`11 мс` Pi 5), **`8.38/10` (3/3 PASS)** |
-| **Модуль** | `notebook` | `notebook_crnn.onnx` (Pure 1D-Conv CTC `64×384`, Apache-2.0/MIT/OFL) | 5.33 МБ | `178 мс/лист` (лимит `5000 мс`), 40/40 строк на `dev` |
-| **Модуль** | `pose` | `pose.onnx` (`yolo11s-pose@640`, AGPL-3.0) | 40.00 МБ | **`7.66/10` (2/2 PASS)**; на Pi 5 риск превышения лимита `120 мс` |
+| **Модуль** | `pose` | `pose_det.onnx` (`YOLOX-nano@416`) + `pose.onnx` (`RTMPose-s@256×192`, Apache-2.0) | 25.56 МБ | **`8.56/10` (2/2 PASS)**, `72.0 мс/кадр` e2e 2t Ryzen (**2.25× быстрее** `yolo11s`, **без AGPL-3.0!**) |
+| **Модуль** | `notebook` | `notebook_crnn.onnx` (Pure 1D-Conv CTC `64×384`, Apache-2.0/MIT/OFL) | 5.33 МБ | `178 мс/лист` (лимит `5000 мс`), `dev 0.8421 / test 0.7963` |
 | — | `teach`, `lips` | не реализованы | — | Корректный выход с кодом **`3`** |
 
-Суммарный размер 9 финальных `.onnx` моделей — **103.6 МБ** (весь образ `solution.tar.gz` много меньше лимита `3 ГБ`).  
+Суммарный размер 10 финальных `.onnx` моделей — **89.16 МБ** (весь образ `solution.tar.gz` много меньше лимита `3 ГБ`, **ноль AGPL-3.0 зависимостей**).  
 Полный честный перечень наборов данных и сторонних весов — в [`TRAINING.md`](TRAINING.md).  
 Итоговые метрики `tools/metrics.py`, анализ скорости на Pi 5 и разбор ошибок — в [`results.md`](results.md).
 

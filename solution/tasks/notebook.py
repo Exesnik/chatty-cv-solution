@@ -64,21 +64,39 @@ def _warp_sheet(bgr: np.ndarray) -> np.ndarray:
     gray = bgr[:, :, 0]
     blur = cv2.GaussianBlur(gray, (7, 7), 0)
     otsu_t, _ = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    # Slightly lower threshold (~94% of Otsu) prevents corner shadows from slicing into the paper!
-    thr = (blur > otsu_t * 0.94).astype(np.uint8) * 255
-    thr = cv2.morphologyEx(thr, cv2.MORPH_CLOSE, np.ones((25, 25), np.uint8))
-    cnts, _ = cv2.findContours(thr, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if cnts:
+    ker = np.ones((25, 25), np.uint8)
+    tw, th = 720, 960
+    dst = np.array([[0, 0], [tw - 1, 0], [tw - 1, th - 1], [0, th - 1]], dtype=np.float32)
+
+    def _warp_quad(pts: np.ndarray) -> np.ndarray:
+        quad = _order_pts(pts.astype(np.float32))
+        m = cv2.getPerspectiveTransform(quad, dst)
+        return cv2.warpPerspective(bgr, m, (tw, th))
+
+    best_hull = None
+    for mult in (0.94, 0.88, 0.98):
+        thr = (blur > otsu_t * mult).astype(np.uint8) * 255
+        thr = cv2.morphologyEx(thr, cv2.MORPH_CLOSE, ker)
+        cnts, _ = cv2.findContours(thr, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not cnts:
+            continue
         c = cv2.convexHull(max(cnts, key=cv2.contourArea))
-        if cv2.contourArea(c) > 0.15 * h * w:
-            peri = cv2.arcLength(c, True)
-            approx = cv2.approxPolyDP(c, 0.03 * peri, True)
+        area = cv2.contourArea(c)
+        if not (0.15 * h * w < area < 0.96 * h * w):
+            continue
+        if best_hull is None:
+            best_hull = c
+        peri = cv2.arcLength(c, True)
+        for eps in (0.03, 0.04, 0.05, 0.07):
+            approx = cv2.approxPolyDP(c, eps * peri, True)
             if len(approx) == 4:
                 quad = _order_pts(approx.reshape(4, 2).astype(np.float32))
-                tw, th = 720, 960
-                dst = np.array([[0, 0], [tw - 1, 0], [tw - 1, th - 1], [0, th - 1]], dtype=np.float32)
-                m = cv2.getPerspectiveTransform(quad, dst)
-                return cv2.warpPerspective(bgr, m, (tw, th))
+                # Reject degenerate rotated quads where width >> height
+                tw_est = float(np.linalg.norm(quad[1] - quad[0]))
+                lh_est = float(np.linalg.norm(quad[3] - quad[0]))
+                if lh_est > 50 and tw_est < lh_est * 1.1:
+                    return _warp_quad(quad)
+
     return bgr
 
 

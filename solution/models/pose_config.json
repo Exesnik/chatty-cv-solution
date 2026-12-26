@@ -1,9 +1,14 @@
 {
-  "img_size": 640,
-  "conf_threshold": 0.02,
-  "iou_threshold": 0.65,
-  "max_detections": 20,
-  "format": "yolo_pose",
+  "mode": "rtmpose_topdown",
+  "det_model": "pose_det.onnx",
+  "pose_model": "pose.onnx",
+  "det_size": 416,
+  "conf_threshold": 0.1,
+  "iou_threshold": 0.55,
+  "max_detections": 10,
+  "min_area": 900,
+  "expand": 1.25,
+  "vis_threshold": 0.2,
   "num_threads": 2,
-  "weights": "yolo11s-pose.pt@640"
+  "weights": "YOLOX-nano@416 + RTMPose-s@256x192 (Apache-2.0)"
 }
