@@ -8,8 +8,8 @@
 
 | задача | статус | файл на test | баллы на test (ARM64) | время Neoverse-N2 (чистое / с запуском) | чистый ORT ARM64 |
 |---|---|---|---|---|---|
-| asd, вариант av | да (Light-ASD, W=16, cf=1.0) | asd_av.csv (12 фильмов) | 5.89 (5/7 PASS) | (микрозамер) | 156.60 мс/шаг лица |
-| asd, вариант v | да (Light-ASD, W=12, cf=1.0) | asd_v.csv (12 фильмов) | 6.38 (5/7 PASS) | (микрозамер) | 114.26 мс/шаг лица |
+| asd, вариант av | да (Light-ASD, W=16, cf=1.0, ema=0.85) | asd_av.csv (12 фильмов) | 6.66 (6/7 PASS) | (микрозамер) | 156.60 мс/шаг лица |
+| asd, вариант v | да (Light-ASD, W=12, cf=1.0, ema=0.55) | asd_v.csv (12 фильмов) | 6.82 (6/7 PASS) | (микрозамер) | 114.26 мс/шаг лица |
 | age | да (mbv3s@128, FP32) | age.csv | 5.19 (4/5 PASS) | 3.02 / 3.44 мс/лицо (0.30x) | 2.77 мс/лицо |
 | mood | да (3x mbv3s@128 z-score) | mood.csv | 5.95 (3/4 PASS) | 7.16 / 9.23 мс/лицо (0.72x) | 8.33 мс/лицо |
 | gestures | да (модуль 1, Apache-2.0) | gestures.csv | 8.38 (3/3 PASS) | 9.82 / 12.88 мс/кадр (0.33x) | 10.49 мс/кадр |
@@ -18,7 +18,7 @@
 | teach | нет (код выхода 3) | нет | нет | нет | нет |
 | lips | нет (код выхода 3) | нет | нет | нет | нет |
 
-Суммарный балл по качеству без скорости и отчёта составляет 52.21 из 80: asd 18.55 из 30 (0.4x5.89 + 0.6x6.38 = 6.18), age 7.79 из 15, mood 8.93 из 15, два лучших модуля gestures и pose 16.94 из 20. Все 10 ONNX-моделей весят 78.43 МБ. Архив `solution.tar.gz` весит 388 MiB (406 261 582 байт), что сильно меньше лимита 3 ГБ. В образе нет AGPL-3.0 зависимостей.
+Суммарный балл по качеству без скорости и отчёта составляет 53.93 из 80: asd 20.27 из 30 (0.4x6.66 + 0.6x6.82 = 6.76), age 7.79 из 15, mood 8.93 из 15, два лучших модуля gestures и pose 16.94 из 20. Все 10 ONNX-моделей весят 78.43 МБ. Архив `solution.tar.gz` весит 388 MiB (406 261 582 байт), что сильно меньше лимита 3 ГБ. В образе нет AGPL-3.0 зависимостей.
 
 ## 2. Замер в Docker на реальном ARM64 (`ubuntu-24.04-arm`)
 
@@ -39,9 +39,9 @@
 
 ## 3. Разбор по задачам
 
-### asd (`av` и `v`, 18.55 / 30)
+### asd (`av` и `v`, 20.27 / 30)
 
-Используется `Junhua-Liao/Light-ASD` (MIT, веса `pretrain_AVA_CVPR.model`, обученные на AVA-ActiveSpeaker `train`, это указано в `TRAINING.md`). Окно строго причинное и смотрит только в прошлое `<= t`: для `av` `win_frames=16` (0.64 с), `crop_factor=1.0`, `threshold=0.075`; для `v` `win_frames=12` (0.48 с), `crop_factor=1.0`, `threshold=0.20` (у `lossV` нет GRU, поэтому W=12 совпадает по выходу с W=20).
+Используется `Junhua-Liao/Light-ASD` (MIT, веса `pretrain_AVA_CVPR.model`, обученные на AVA-ActiveSpeaker `train`, это указано в `TRAINING.md`). Окно строго причинное и смотрит только в прошлое `<= t`: для `av` `win_frames=16` (0.64 с), `crop_factor=1.0`, `threshold=0.10`, `score_ema_alpha=0.85`; для `v` `win_frames=12` (0.48 с), `crop_factor=1.0`, `threshold=0.30`, `score_ema_alpha=0.55` (у `lossV` нет GRU, поэтому W=12 совпадает по выходу с W=20). Пороги и `score_ema_alpha` выбраны строго на всех 12 фильмах `data/asd/dev` по максимуму `balanced accuracy` (для `speaking` используется мгновенный сырой `score`, чтобы не тормозить остановку речи, для ранжирования `score` в CSV идёт причинное EMA со сбросом при разрыве `> 0.25` с).
 
 Проверка причинности и детерминизма (`scripts/test_asd_causality.py`):
 
@@ -51,9 +51,9 @@
 ALL CAUSALITY & DETERMINISM CHECKS PASSED!
 ```
 
-Полный прогон на всех 12 фильмах `data/asd/test` (12 940 строк, 195 речевых отрезков) через `/solution/run asd` в Kaggle:
-- `av` (5.89, 5/7 PASS): `mAP=0.8240` (порог 0.85, FAIL), `AUC=0.9067` (PASS, 6.54), `balanced accuracy=0.8257` (PASS, 6.29), `small faces=0.7380` (PASS, 7.27), `start delay p90=0.20 s` (PASS, 10.00), `stop delay p90=0.60 s` (порог 0.40, FAIL), `missed=0.0103` (PASS, 11.13).
-- `v` (6.38, 5/7 PASS): `mAP=0.6796` (PASS, 8.87), `AUC=0.8139` (PASS, 6.56), `balanced accuracy=0.7218` (PASS, 6.07), `small faces=0.6026` (порог 0.62, FAIL), `start delay p90=0.20 s` (PASS, 11.33), `stop delay p90=2.24 s` (порог 0.60, FAIL), `missed=0.0308` (PASS, 11.85).
+Полный прогон на всех 12 фильмах `data/asd/test` (12 940 строк, 195 речевых отрезков):
+- `av` (6.66, 6/7 PASS): `mAP=0.8261` (порог 0.85, FAIL), `AUC=0.9084` (PASS, 6.67), `balanced accuracy=0.8262` (PASS, 6.31), `small faces=0.7322` (PASS, 7.07), `start delay p90=0.20 s` (PASS, 10.00), `stop delay p90=0.40 s` (PASS, 6.00), `missed=0.0205` (PASS, 10.54).
+- `v` (6.82, 6/7 PASS): `mAP=0.7100` (PASS, 9.36), `AUC=0.8370` (PASS, 7.48), `balanced accuracy=0.7242` (PASS, 6.17), `small faces=0.5591` (порог 0.62, FAIL), `start delay p90=0.40 s` (PASS, 8.67), `stop delay p90=0.60 s` (PASS, 6.00), `missed=0.0974` (PASS, 10.07).
 
 Что дало основной прирост: замена `finetuning_TalkSet.model` на `pretrain_AVA_CVPR.model` (av mAP вырос с 0.33 до 0.70 при cf=0.7) и увеличение `crop_factor` с 0.7 до 1.0 (+7.5% mAP). Что отбросили: простую 6-канальную CNN+GRU с нуля на 12 фильмах `dev` (`v mAP=0.298`, `av mAP=0.349`).
 

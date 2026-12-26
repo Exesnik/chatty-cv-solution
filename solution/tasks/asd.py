@@ -200,6 +200,7 @@ def _run_light_asd(inp: str, out: str, is_av: bool, cfg: Dict) -> int:
     crop_sz = int(cfg.get("crop_size", 112))
     crop_factor = float(cfg.get("crop_factor", 0.7))
     thr = float(cfg.get("threshold", 0.5))
+    score_ema_a = float(cfg.get("score_ema_alpha", 1.0))
     temp = max(float(cfg.get("temperature", 1.0)), 1e-4)
     bias = float(cfg.get("logit_bias", 0.0))
     sr_target = 16000
@@ -252,6 +253,7 @@ def _run_light_asd(inp: str, out: str, is_av: bool, cfg: Dict) -> int:
 
             # Per-face box history: list of (t_s, x1, y1, x2, y2) strictly <= current t_s
             box_hist: Dict[str, List[Tuple[float, float, float, float, float]]] = {}
+            ema_state: Dict[str, Tuple[float, float]] = {}
 
             for t_s in sorted(by_t.keys()):
                 target_idx = max(0, int(round(t_s * fps)))
@@ -327,8 +329,14 @@ def _run_light_asd(inp: str, out: str, is_av: bool, cfg: Dict) -> int:
                     else:
                         feed = {in_names[0]: vis_seq}
                     logit = float(np.asarray(sess.run(None, feed)[0]).reshape(-1)[0])
-                    score = _sigmoid((logit / temp) + bias)
-                    w.writerow([clip_id, r["t_s"], fid, f"{score:.3f}", 1 if score >= thr else 0])
+                    raw_score = _sigmoid((logit / temp) + bias)
+                    prev_ema = ema_state.get(fid)
+                    if prev_ema is None or (t_s - prev_ema[0]) > 0.25 or score_ema_a >= 1.0:
+                        out_score = raw_score
+                    else:
+                        out_score = score_ema_a * raw_score + (1.0 - score_ema_a) * prev_ema[1]
+                    ema_state[fid] = (t_s, out_score)
+                    w.writerow([clip_id, r["t_s"], fid, f"{out_score:.3f}", 1 if raw_score >= thr else 0])
 
             cap.release()
     return 0

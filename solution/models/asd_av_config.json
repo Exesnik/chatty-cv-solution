@@ -4,7 +4,8 @@
   "sample_fps": 25.0,
   "crop_size": 112,
   "crop_factor": 1.0,
-  "threshold": 0.075,
+  "threshold": 0.1,
+  "score_ema_alpha": 0.85,
   "logit_bias": 0.0,
   "temperature": 1.0,
   "model": "Junhua-Liao/Light-ASD pretrain_AVA_CVPR.model (MIT, AVA-ActiveSpeaker)"
