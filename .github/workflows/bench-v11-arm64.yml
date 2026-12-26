@@ -42,7 +42,7 @@ jobs:
 
           print("=== AGE (1t, b=32 -> ms/face) [limit 10 ms, barrier 20 ms] ===")
           a1 = bench('/tmp/m10/age.onnx', {'input': np.random.randn(32,3,128,128).astype(np.float32)}, 1, 15, 3) / 32
-          a2 = bench('/tmp/m11/age_v10s.onnx', {'input': np.random.randn(32,3,128,128).astype(np.float32)}, 1, 15, 3) / 32
+          a2 = bench('/tmp/m11/age_mbv3s_128.onnx', {'input': np.random.randn(32,3,128,128).astype(np.float32)}, 1, 15, 3) / 32
           a3 = bench('/tmp/m11/age_v4_c.onnx', {'input': np.random.randn(32,3,128,128).astype(np.float32)}, 1, 15, 3) / 32
           print(f"  1x age v15s (5.19):          {a1:.2f} ms/face (est Pi5 1.5x={a1*1.5:.2f})")
           print(f"  2x v10s+v4c (5.56):          {a2+a3:.2f} ms/face (est Pi5 1.5x={(a2+a3)*1.5:.2f})")
@@ -51,17 +51,17 @@ jobs:
           m_3 = sum(bench(f'/tmp/m10/{f}', {'input': np.random.randn(32,3,128,128).astype(np.float32)}, 1, 12, 3)/32
                     for f in ['mood_v9_ca.onnx', 'mood_v9_cb.onnx', 'mood_v9_kb.onnx'])
           m_2 = (bench('/tmp/m10/mood_v9_cb.onnx', {'input': np.random.randn(32,3,128,128).astype(np.float32)}, 1, 12, 3)
-               + bench('/tmp/m11/mood_v9_ka.onnx', {'input': np.random.randn(32,3,128,128).astype(np.float32)}, 1, 12, 3)) / 32
+               + bench('/tmp/m11/mood_v9_s128_a.onnx', {'input': np.random.randn(32,3,128,128).astype(np.float32)}, 1, 12, 3)) / 32
           print(f"  3x v9_ca+cb+kb (5.95):       {m_3:.2f} ms/face (est Pi5 1.5x={m_3*1.5:.2f})")
           print(f"  2x v9_cb+v9_ka (5.70):       {m_2:.2f} ms/face (est Pi5 1.5x={m_2*1.5:.2f})")
 
           print("\n=== POSE (2t, avg 3.35 persons/img) [limit 60 ms, barrier 120 ms] ===")
           det = bench('/tmp/m10/pose_det.onnx', {'images': np.random.randn(1,3,416,416).astype(np.float32)}, 2, 25, 5)
           ps_fp = bench('/tmp/m10/pose.onnx', {'input': np.random.randn(1,3,256,192).astype(np.float32)}, 2, 35, 6)
-          ps_q  = bench('/tmp/m11/pose_s_qdq_s8.onnx', {'input': np.random.randn(1,3,256,192).astype(np.float32)}, 2, 35, 6)
-          pt_1  = bench('/tmp/m11/pose_t_fp32.onnx', {'input': np.random.randn(1,3,256,192).astype(np.float32)}, 2, 35, 6)
-          pt_b3 = bench('/tmp/m11/pose_t_fp32.onnx', {'input': np.random.randn(3,3,256,192).astype(np.float32)}, 2, 25, 5) / 3.0
-          pt_b4 = bench('/tmp/m11/pose_t_fp32.onnx', {'input': np.random.randn(4,3,256,192).astype(np.float32)}, 2, 25, 5) / 4.0
+          ps_q  = bench('/tmp/m11/ps_qdq_ent.onnx', {'input': np.random.randn(1,3,256,192).astype(np.float32)}, 2, 35, 6)
+          pt_1  = bench('/tmp/m11/end2end.onnx', {'input': np.random.randn(1,3,256,192).astype(np.float32)}, 2, 35, 6)
+          pt_b3 = bench('/tmp/m11/end2end.onnx', {'input': np.random.randn(3,3,256,192).astype(np.float32)}, 2, 25, 5) / 3.0
+          pt_b4 = bench('/tmp/m11/end2end.onnx', {'input': np.random.randn(4,3,256,192).astype(np.float32)}, 2, 25, 5) / 4.0
           print(f"  YOLOX-nano@416 det:          {det:.2f} ms")
           print(f"  RTMPose-s FP32 (8.56):       {ps_fp:.2f} ms/p | img={det+3.35*ps_fp:.2f} ms (Pi5 1.5x={(det+3.35*ps_fp)*1.5:.1f})")
           print(f"  RTMPose-s QDQ S8S8 (7.87):   {ps_q:.2f} ms/p | img={det+3.35*ps_q:.2f} ms (Pi5 1.5x={(det+3.35*ps_q)*1.5:.1f})")
