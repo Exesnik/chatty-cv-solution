@@ -1,42 +1,27 @@
 # Chatty CV Test — Edge Computer Vision Solution (Raspberry Pi 5)
 
-Открытый репозиторий с решением тестового задания **инженера компьютерного зрения** для настольного робота-собеседника **Chatty (CrazyBots)**.
+Открытый репозиторий с решением тестового задания инженера компьютерного зрения для настольного робота-собеседника Chatty (CrazyBots).
 
-> **Целевая платформа:** `linux/arm64`, **Raspberry Pi 5**, запуск **полностью офлайн** (`--network none`, `--read-only`, `--tmpfs /tmp:size=2g`).  
-> **Дедлайн сдачи:** 15 января 2027.  
-> **Итоговый артефакт:** контейнерный образ `solution.tar.gz` (`chatty-cv-solution:latest`, ≤ 3 ГБ), веса ONNX в GitHub Release [`v1.0-models`](https://github.com/Exesnik/chatty-cv-solution/releases/tag/v1.0-models), ответы на `test`, отчёт [`results.md`](results.md) и список данных/весов [`TRAINING.md`](TRAINING.md).
+- Целевая платформа: `linux/arm64`, Raspberry Pi 5, полностью офлайн (`--network none --read-only --tmpfs /tmp:size=2g`).
+- Дедлайн сдачи: 15 января 2027.
+- Актуальный релиз сдачи: [`v1.1-submission`](https://github.com/Exesnik/chatty-cv-solution/releases/tag/v1.1-submission) (`solution.tar.gz` `374.3 MiB`, `test_outputs.zip`).
+- Веса ONNX: [`v1.1-models`](https://github.com/Exesnik/chatty-cv-solution/releases/tag/v1.1-models) (11 файлов, `64.18 МБ`).
+- Базовый релиз `v1.0` (сохранён без изменений): тег `v1.0` (`0b1c9f9`), [`v1.0-submission`](https://github.com/Exesnik/chatty-cv-solution/releases/tag/v1.0-submission).
 
----
+## Состав решения `v1.1` (реальные замеры ARM64 `Neoverse-N2`, Docker `run 51990757858`)
 
-## Архитектура финального решения (CPU-only ONNX Runtime, FP32)
+| тип | задача | модель | размер | качество на test (ARM64) | время ARM64 (чистое) |
+|---|---|---|---:|---|---|
+| обязательно | `asd` (`av`) | `light_asd_av.onnx` (`Light-ASD`, `W=16`, `cf=1.0`, `ema=0.85`) | 4.11 МБ | `6.66/10` (6/7 PASS) | `154.01 мс/шаг` (ORT) |
+| обязательно | `asd` (`v`) | `light_asd_vis_ring_fast.onnx` + `light_asd_v_head.onnx` (`W=12`, кольцевой кэш) | 2.19 МБ | `6.82/10` (6/7 PASS) | `65.50 мс/шаг` (ORT, `-43%`) |
+| обязательно | `age` | `age_v10s.onnx` + `age_v4_c.onnx` (`2x mbv3s@128` z-score) | 12.18 МБ | `5.56/10` (4/5 PASS) | `5.82 мс/лицо` (`0.58x`) |
+| обязательно | `mood` | `mood_v9_cb.onnx` + `mood_v9_ka.onnx` (`2x mbv3s@128` z-score) | 12.19 МБ | `5.70/10` (3/4 PASS) | `4.61 мс/лицо` (`0.46x`) |
+| модуль 1 | `gestures` | `gestures.onnx` (`mbv3l@160`, Apache-2.0) | 16.85 МБ | `8.38/10` (3/3 PASS) | `10.05 мс/кадр` (`0.34x`) |
+| модуль 2 | `pose` | `pose_det.onnx` (`YOLOX-nano@416`) + `pose.onnx` (`RTMPose-s QDQ S8S8`, Apache-2.0) | 11.33 МБ | `7.69` ARM64 / `7.87` x86 (2/2 PASS) | `61.42 мс/кадр` (`1.02x`) |
+| модуль 3 | `notebook` | `notebook_crnn.onnx` (Pure 1D-Conv CTC v4 `64x384`) | 5.33 МБ | `3.21` ARM64 / `3.30` x86 | `200.60 мс/лист` (`0.04x`) |
+| не сдаётся | `teach`, `lips` | не реализованы | — | код выхода `3` | — |
 
-| Тип | Задача | Модель (в `solution/models/`) | Размер | Ключевое |
-|---|---|---|---:|---|
-| **Обязательно** | `asd` (`av` — звук+видео) | `light_asd_av.onnx` (`Light-ASD`, `pretrain_AVA_CVPR`, `W=16`, `cf=1.0`) | 4.11 МБ | Строго причинное окно `≤ t` (проверка склейкой: `0.000000`) |
-| **Обязательно** | `asd` (`v` — только видео) | `light_asd_v.onnx` (`Light-ASD`, `pretrain_AVA_CVPR`, `W=12`, `cf=1.0`) | 2.19 МБ | Строго причинное окно `≤ t` (без GRU, `0.000000`) |
-| **Обязательно** | `age` | `age.onnx` (`mobilenetv3_small_100@128`, Apache-2.0) | 6.09 МБ | `1.14 мс` ORT (~`3.4 мс` Pi 5), `5.19/10` (4/5 PASS), bias `[0,0,0]` |
-| **Обязательно** | `mood` | `mood_v9_ca.onnx` + `mood_v9_cb.onnx` + `mood_v9_kb.onnx` (`3× mbv3s@128 z-score`, bias `[0,0,0,0]`) | 18.30 МБ | **`5.95/10` (3/4 PASS)**, `7.3 мс` e2e (100% RGB!) |
-| **Модуль** | `gestures` | `gestures.onnx` (`mobilenetv3_large_100@160`, Apache-2.0) | 16.85 МБ | `3.74 мс` ORT (~`11 мс` Pi 5), **`8.38/10` (3/3 PASS)** |
-| **Модуль** | `pose` | `pose_det.onnx` (`YOLOX-nano@416`) + `pose.onnx` (`RTMPose-s@256×192`, Apache-2.0) | 25.56 МБ | **`8.56/10` (2/2 PASS)**, `72.0 мс/кадр` e2e 2t Ryzen (**2.25× быстрее** `yolo11s`, **без AGPL-3.0!**) |
-| **Модуль** | `notebook` | `notebook_crnn.onnx` (Pure 1D-Conv CTC v4 `64×384`, Apache-2.0/MIT/OFL) | 5.33 МБ | `258 мс/лист` (лимит `5000 мс`), **`exact=0.9268, wrong F1=0.9119` (`3.30/10`)** |
-| — | `teach`, `lips` | не реализованы | — | Корректный выход с кодом **`3`** |
-
-Суммарный размер 10 финальных `.onnx` моделей — **78.43 МБ** (весь образ `solution.tar.gz` много меньше лимита `3 ГБ`, **ноль AGPL-3.0 зависимостей**).  
-Полный честный перечень наборов данных и сторонних весов — в [`TRAINING.md`](TRAINING.md).  
-Итоговые метрики `tools/metrics.py`, анализ скорости на Pi 5 и разбор ошибок — в [`results.md`](results.md).
-
----
-
-## Статус выполнения
-
-- [x] Разбор ТЗ, метрик, лицензий и ограничений Raspberry Pi 5
-- [x] Быстрые FP32 модели `age` (`1.14 мс`), `mood` (`4.73 мс`), `gestures` (`3.74 мс`), `asd` (`W=16/12, cf=1.0`)
-- [x] Проверка строгой причинности и детерминизма `asd` (`av` и `v`): `max_score_diff = 0.000000`
-- [x] Модули `gestures` (`8.38/10`, 3/3 PASS), `notebook` (`178 мс/лист`) и `pose` (`7.66/10`, 2/2 PASS)
-- [x] Честная документация [`TRAINING.md`](TRAINING.md) и отчёт [`results.md`](results.md)
-- [x] Публикация весов в GitHub Release `v1.0-models` и нативная сборка `linux/arm64` образа в GitHub Actions (`build-arm64.yml`)
-
----
+В образе нет AGPL-3.0 зависимостей. Подробный разбор метрик, скорости и лицензий лежит в [`results.md`](results.md), полный список датасетов и сторонних весов (включая калибровку INT8 на `data/pose/dev/`) в [`TRAINING.md`](TRAINING.md).
 
 ## Структура репозитория
 
@@ -44,7 +29,7 @@
 chatty-cv-solution/
 ├── README.md                  # Описание решения, состав моделей, воспроизведение
 ├── LICENSE                    # Лицензия MIT на код решения
-├── results.md                 # Итоговый отчёт с метриками tools/metrics.py и разбором ошибок
+├── results.md                 # Итоговый отчёт с ARM64-замерами и метриками tools/metrics.py
 ├── TRAINING.md                # Полный реестр датасетов и готовых весов
 ├── docker/
 │   ├── Dockerfile             # linux/arm64 CPU-only образ (ONNX Runtime)
@@ -52,24 +37,27 @@ chatty-cv-solution/
 ├── solution/
 │   ├── run                    # Точка входа /solution/run <task> /in /out/<file> [--variant av|v]
 │   ├── common.py              # Детерминизм, ONNX-сессии, IO
-│   ├── models/                # *_config.json (сами .onnx подтягиваются из Release v1.0-models)
-│   └── tasks/                 # Реализации: age, mood, asd, gestures, notebook, pose (teach -> exit 3)
+│   ├── models/                # *_config.json (.onnx лежат в Release v1.1-models)
+│   └── tasks/                 # age, mood, asd (включая ring cache), gestures, notebook, pose
 ├── notebooks/                 # Ноутбуки обучения для Google Colab / Kaggle
-├── scripts/                   # Генераторы ноутбуков, локальная оценка eval_local.py, тест причинности
+├── scripts/                   # Генераторы ноутбуков, локальная оценка, тест причинности ASD
 └── .github/workflows/
-    └── build-arm64.yml        # Нативная сборка linux/arm64 образа на ubuntu-24.04-arm
+    ├── build-arm64.yml        # Нативная сборка linux/arm64 образа на ubuntu-24.04-arm
+    ├── bench-arm64.yml        # Офлайн-бенчмарк в Docker с лимитами SUBMISSION.md
+    └── bench-v11-arm64.yml    # Сравнительный микробенчмарк кандидатов v1.1 на Neoverse-N2
 ```
 
 ## Как воспроизвести
 
 ```bash
-# Сборка образа linux/arm64 (после скачивания .onnx из Release v1.0-models в solution/models/)
+# Скачать веса v1.1-models в solution/models/ и собрать linux/arm64 образ
+gh release download v1.1-models --repo Exesnik/chatty-cv-solution --dir solution/models --pattern "*.onnx" --clobber
 docker buildx build --platform linux/arm64 -f docker/Dockerfile -t chatty-cv-solution:latest --load .
 docker save chatty-cv-solution:latest | gzip > solution.tar.gz
 
-# Полная проверка официальным скриптом задания
-python tools/check_submission.py solution.tar.gz
-
 # Проверка причинности и детерминизма ASD
 python scripts/test_asd_causality.py
+
+# Проверка официальным скриптом задания
+python tools/check_submission.py solution.tar.gz
 ```
