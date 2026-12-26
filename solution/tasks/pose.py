@@ -210,6 +210,8 @@ def _run_rtmpose_topdown(inp: str, out: str, cfg: Dict) -> int:
         boxes[:, [1, 3]] = np.clip(boxes[:, [1, 3]], 0.0, float(ih))
         keep = _nms(boxes, scores, iou_thr, max_det)
 
+        crops_meta = []
+        crops_blobs = []
         for ki in keep:
             x1, y1, x2, y2 = boxes[ki]
             if min_area > 0.0 and (x2 - x1) * (y2 - y1) < min_area:
@@ -219,17 +221,36 @@ def _run_rtmpose_topdown(inp: str, out: str, cfg: Dict) -> int:
             M, Minv = _get_affine_pair((bcx, bcy), (sw, sh), (192, 256))
             crop = cv2.warpAffine(img, M, (192, 256), flags=cv2.INTER_LINEAR)
             rgb = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB).astype(np.float32)
-            pblob = np.transpose((rgb - mean) * inv_std, (2, 0, 1))[None, ...]
-            simcc_x, simcc_y = pose_sess.run(None, {pose_in: pblob})
-            xl = np.argmax(simcc_x[0], axis=-1)
-            yl = np.argmax(simcc_y[0], axis=-1)
-            vx = np.max(simcc_x[0], axis=-1)
-            vy = np.max(simcc_y[0], axis=-1)
+            crops_blobs.append(np.transpose((rgb - mean) * inv_std, (2, 0, 1)))
+            crops_meta.append((float(scores[ki]), Minv))
+
+        if not crops_blobs:
+            continue
+
+        batch_dim = pose_sess.get_inputs()[0].shape[0]
+        use_batch = bool(cfg.get("batch_pose", not isinstance(batch_dim, int)))
+        if use_batch and len(crops_blobs) > 1:
+            simcc_x_all, simcc_y_all = pose_sess.run(None, {pose_in: np.stack(crops_blobs, axis=0)})
+        else:
+            xs_list, ys_list = [], []
+            for cb in crops_blobs:
+                sx, sy = pose_sess.run(None, {pose_in: cb[None, ...]})
+                xs_list.append(sx[0])
+                ys_list.append(sy[0])
+            simcc_x_all = np.stack(xs_list, axis=0)
+            simcc_y_all = np.stack(ys_list, axis=0)
+
+        for idx_p, (det_score, Minv) in enumerate(crops_meta):
+            sx_p, sy_p = simcc_x_all[idx_p], simcc_y_all[idx_p]
+            xl = np.argmax(sx_p, axis=-1)
+            yl = np.argmax(sy_p, axis=-1)
+            vx = np.max(sx_p, axis=-1)
+            vy = np.max(sy_p, axis=-1)
             vals = np.minimum(vx, vy)
             pts = np.stack([xl * 0.5, yl * 0.5, np.ones(17)], axis=1).astype(np.float32)
             orig = pts @ Minv.T
             k_mean = float(np.mean(np.clip(vals, 0.0, 1.0)))
-            score = float(scores[ki]) * (0.3 + 0.7 * k_mean)
+            score = det_score * (0.3 + 0.7 * k_mean)
             kps: List[float] = []
             for (ox, oy), v in zip(orig, vals):
                 kps.extend([round(float(ox), 2), round(float(oy), 2), 1 if v > vis_thr else 0])

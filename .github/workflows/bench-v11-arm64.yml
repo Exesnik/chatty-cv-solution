@@ -1,0 +1,88 @@
+name: bench-v11-arm64
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench-v11:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - name: Print ARM64 CPU features
+        run: |
+          uname -a
+          lscpu | grep -E "Model name|Architecture|CPU\(s\)|Flags" | head -n 10
+
+      - name: Download models & benchmark directly with ARM64 onnxruntime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m pip install -q --break-system-packages onnxruntime numpy opencv-python-headless
+          mkdir -p /tmp/m10 /tmp/m11
+          gh release download v1.0-models --repo "${{ github.repository }}" --dir /tmp/m10 --clobber
+          gh release download v1.1-models --repo "${{ github.repository }}" --dir /tmp/m11 --clobber
+          ls -lh /tmp/m10 /tmp/m11
+
+          python3 - <<'PY'
+          import time, numpy as np, onnxruntime as ort
+          print(f"\nONNX Runtime {ort.__version__} | providers={ort.get_available_providers()}\n")
+
+          def bench(path, feeds, threads=1, n=30, warm=6):
+              so = ort.SessionOptions()
+              so.intra_op_num_threads = threads
+              so.inter_op_num_threads = 1
+              s = ort.InferenceSession(path, so, providers=['CPUExecutionProvider'])
+              for _ in range(warm): s.run(None, feeds)
+              t0 = time.perf_counter()
+              for _ in range(n): s.run(None, feeds)
+              return (time.perf_counter() - t0) * 1000.0 / n
+
+          print("=== AGE (1t, b=32 -> ms/face) [limit 10 ms, barrier 20 ms] ===")
+          a1 = bench('/tmp/m10/age.onnx', {'input': np.random.randn(32,3,128,128).astype(np.float32)}, 1, 15, 3) / 32
+          a2 = bench('/tmp/m11/age_v10s.onnx', {'input': np.random.randn(32,3,128,128).astype(np.float32)}, 1, 15, 3) / 32
+          a3 = bench('/tmp/m11/age_v4_c.onnx', {'input': np.random.randn(32,3,128,128).astype(np.float32)}, 1, 15, 3) / 32
+          print(f"  1x age v15s (5.19):          {a1:.2f} ms/face (est Pi5 1.5x={a1*1.5:.2f})")
+          print(f"  2x v10s+v4c (5.56):          {a2+a3:.2f} ms/face (est Pi5 1.5x={(a2+a3)*1.5:.2f})")
+
+          print("\n=== MOOD (1t, b=32 -> ms/face) [limit 10 ms, barrier 20 ms] ===")
+          m_3 = sum(bench(f'/tmp/m10/{f}', {'input': np.random.randn(32,3,128,128).astype(np.float32)}, 1, 12, 3)/32
+                    for f in ['mood_v9_ca.onnx', 'mood_v9_cb.onnx', 'mood_v9_kb.onnx'])
+          m_2 = (bench('/tmp/m10/mood_v9_cb.onnx', {'input': np.random.randn(32,3,128,128).astype(np.float32)}, 1, 12, 3)
+               + bench('/tmp/m11/mood_v9_ka.onnx', {'input': np.random.randn(32,3,128,128).astype(np.float32)}, 1, 12, 3)) / 32
+          print(f"  3x v9_ca+cb+kb (5.95):       {m_3:.2f} ms/face (est Pi5 1.5x={m_3*1.5:.2f})")
+          print(f"  2x v9_cb+v9_ka (5.70):       {m_2:.2f} ms/face (est Pi5 1.5x={m_2*1.5:.2f})")
+
+          print("\n=== POSE (2t, avg 3.35 persons/img) [limit 60 ms, barrier 120 ms] ===")
+          det = bench('/tmp/m10/pose_det.onnx', {'images': np.random.randn(1,3,416,416).astype(np.float32)}, 2, 25, 5)
+          ps_fp = bench('/tmp/m10/pose.onnx', {'input': np.random.randn(1,3,256,192).astype(np.float32)}, 2, 35, 6)
+          ps_q  = bench('/tmp/m11/pose_s_qdq_s8.onnx', {'input': np.random.randn(1,3,256,192).astype(np.float32)}, 2, 35, 6)
+          pt_1  = bench('/tmp/m11/pose_t_fp32.onnx', {'input': np.random.randn(1,3,256,192).astype(np.float32)}, 2, 35, 6)
+          pt_b3 = bench('/tmp/m11/pose_t_fp32.onnx', {'input': np.random.randn(3,3,256,192).astype(np.float32)}, 2, 25, 5) / 3.0
+          pt_b4 = bench('/tmp/m11/pose_t_fp32.onnx', {'input': np.random.randn(4,3,256,192).astype(np.float32)}, 2, 25, 5) / 4.0
+          print(f"  YOLOX-nano@416 det:          {det:.2f} ms")
+          print(f"  RTMPose-s FP32 (8.56):       {ps_fp:.2f} ms/p | img={det+3.35*ps_fp:.2f} ms (Pi5 1.5x={(det+3.35*ps_fp)*1.5:.1f})")
+          print(f"  RTMPose-s QDQ S8S8 (7.87):   {ps_q:.2f} ms/p | img={det+3.35*ps_q:.2f} ms (Pi5 1.5x={(det+3.35*ps_q)*1.5:.1f})")
+          print(f"  RTMPose-t FP32 b=1 (7.37):   {pt_1:.2f} ms/p | img={det+3.35*pt_1:.2f} ms (Pi5 1.5x={(det+3.35*pt_1)*1.5:.1f})")
+          print(f"  RTMPose-t FP32 b=3 (7.37):   {pt_b3:.2f} ms/p | img={det+3.35*pt_b3:.2f} ms (Pi5 1.5x={(det+3.35*pt_b3)*1.5:.1f})")
+          print(f"  RTMPose-t FP32 b=4 (7.37):   {pt_b4:.2f} ms/p | img={det+3.35*pt_b4:.2f} ms (Pi5 1.5x={(det+3.35*pt_b4)*1.5:.1f})")
+
+          print("\n=== ASD (1t, ms/face-step at 0.2s) [limit ~222 ms, barrier ~444 ms] ===")
+          av_mono = bench('/tmp/m10/light_asd_av.onnx', {'aud': np.random.randn(1,64,13).astype(np.float32), 'vis': np.random.randn(1,16,112,112).astype(np.float32)}, 1, 15, 3)
+          v_mono  = bench('/tmp/m10/light_asd_v.onnx',  {'vis': np.random.randn(1,12,112,112).astype(np.float32)}, 1, 15, 3)
+          fd_ring = {
+              'x_new': np.random.randn(1,5,112,112).astype(np.float32),
+              'c13': np.zeros((1,32,4,56,56), np.float32), 'c15': np.zeros((1,32,4,56,56), np.float32),
+              'c23': np.zeros((1,64,4,28,28), np.float32), 'c25': np.zeros((1,64,4,28,28), np.float32),
+              'c33': np.zeros((1,128,4,14,14), np.float32), 'c35': np.zeros((1,128,4,14,14), np.float32),
+          }
+          vr = bench('/tmp/m11/light_asd_vis_ring_fast.onnx', fd_ring, 1, 25, 5)
+          ah = bench('/tmp/m11/light_asd_av_head.onnx', {'aud': np.random.randn(1,64,13).astype(np.float32), 'vis_emb': np.random.randn(1,16,128).astype(np.float32)}, 1, 30, 5)
+          vh = bench('/tmp/m11/light_asd_v_head.onnx',  {'vis_emb': np.random.randn(1,12,128).astype(np.float32)}, 1, 30, 5)
+          print(f"  MONO AV W=16:                {av_mono:.2f} ms (Pi5 1.5x={av_mono*1.5:.1f} ms)")
+          print(f"  RING AV W=16 (fast):         {vr+ah:.2f} ms (vis={vr:.2f} + head={ah:.2f}) | Pi5 1.5x={(vr+ah)*1.5:.1f} ms")
+          print(f"  MONO V  W=12:                {v_mono:.2f} ms (Pi5 1.5x={v_mono*1.5:.1f} ms)")
+          print(f"  RING V  W=12 (fast):         {vr+vh:.2f} ms (vis={vr:.2f} + head={vh:.2f}) | Pi5 1.5x={(vr+vh)*1.5:.1f} ms")
+          PY
