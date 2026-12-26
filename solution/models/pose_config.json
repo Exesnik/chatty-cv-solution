@@ -10,5 +10,5 @@
   "expand": 1.25,
   "vis_threshold": 0.2,
   "num_threads": 2,
-  "weights": "YOLOX-nano@416 + RTMPose-s@256x192 (Apache-2.0)"
+  "weights": "YOLOX-nano@416 FP32 + RTMPose-s@256x192 QDQ S8S8 (Apache-2.0, pose/dev calibrated, ~54.2 ms ARM64)"
 }

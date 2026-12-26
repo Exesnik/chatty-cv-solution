@@ -103,6 +103,7 @@ def run(inp: str, out: str, variant: str = "av") -> int:
         for spec in unique_specs
     }
 
+    combine = str(cfg.get("combine", "mean")).lower()
     os.makedirs(os.path.dirname(os.path.abspath(out)) or ".", exist_ok=True)
     with open(out, "w", newline="", encoding="utf-8") as g:
         w = csv.writer(g)
@@ -134,7 +135,10 @@ def run(inp: str, out: str, variant: str = "av") -> int:
                     batches[spec] = np.stack(arrs, axis=0)
             logits = None
             for sess, input_name, sz, m, s, wt in models:
-                out_l = sess.run(None, {input_name: batches[(sz, m, s)]})[0] * (wt / total_w)
+                raw_l = sess.run(None, {input_name: batches[(sz, m, s)]})[0]
+                if combine == "zscore":
+                    raw_l = (raw_l - raw_l.mean(axis=1, keepdims=True)) / (raw_l.std(axis=1, keepdims=True) + 1e-6)
+                out_l = raw_l * (wt / total_w)
                 logits = out_l if logits is None else (logits + out_l)
             adj = (logits / temperature) + logit_bias
             preds = np.argmax(adj, axis=1)

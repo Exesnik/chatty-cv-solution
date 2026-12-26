@@ -365,6 +365,7 @@ def _run_light_asd_ring(inp: str, out: str, is_av: bool, cfg: Dict) -> int:
     head_ins = [i.name for i in head_sess.get_inputs()]
 
     win_t = int(cfg.get("win_frames", 16 if is_av else 12))
+    ring_exact = bool(cfg.get("ring_exact", False))
     crop_sz = int(cfg.get("crop_size", 112))
     crop_factor = float(cfg.get("crop_factor", 1.0))
     thr = float(cfg.get("threshold", 0.5))
@@ -518,6 +519,8 @@ def _run_light_asd_ring(inp: str, out: str, is_av: bool, cfg: Dict) -> int:
                     new_caches = tuple(outs_v[1:7])
                     if emb_buf is None:
                         emb_buf = emb_new[:, -win_t:, :]
+                    elif ring_exact and step_n <= win_t - 6:
+                        emb_buf = np.concatenate([emb_buf[:, step_n:-6, :], emb_new], axis=1)[:, -win_t:, :]
                     else:
                         emb_buf = np.concatenate([emb_buf, emb_new], axis=1)[:, -win_t:, :]
                     ring_state[fid] = (t_s, new_caches, emb_buf)

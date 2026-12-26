@@ -15,6 +15,19 @@
     "teen",
     "adult"
   ],
+  "combine": "zscore",
+  "ensemble": [
+    {
+      "model": "age_v10s.onnx",
+      "img_size": 128,
+      "weight": 1.0
+    },
+    {
+      "model": "age_v4_c.onnx",
+      "img_size": 128,
+      "weight": 1.0
+    }
+  ],
   "logit_bias": [
     0.0,
     0.0,
@@ -22,6 +35,6 @@
   ],
   "temperature": 1.0,
   "batch_size": 32,
-  "backbone": "mobilenetv3_small_100@128 FP32 (Apache-2.0)",
+  "backbone": "2x mobilenetv3_small_100@128 FP32 z-score ensemble (Apache-2.0, ~5.26 ms ARM64)",
   "extra_train": "HuggingFaceM4/FairFace train"
 }

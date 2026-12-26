@@ -22,12 +22,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.0-models --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            echo "Found release v1.0-models, downloading .onnx weights..."
-            gh release download v1.0-models --repo "${{ github.repository }}" --dir solution/models --pattern "*.onnx" --clobber
+          if gh release view v1.1-models --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "Found release v1.1-models, downloading .onnx weights..."
+            gh release download v1.1-models --repo "${{ github.repository }}" --dir solution/models --pattern "*.onnx" --clobber
             ls -lh solution/models/
           else
-            echo "No v1.0-models release yet — building skeleton image."
+            echo "No v1.1-models release yet — building skeleton image."
           fi
 
       - name: Build linux/arm64 Docker image
@@ -66,10 +66,10 @@ jobs:
           path: solution.tar.gz
           retention-days: 14
 
-      - name: Attach solution.tar.gz to v1.0-submission release (if present)
+      - name: Attach solution.tar.gz to v1.1-submission release (if present)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.0-submission --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload v1.0-submission solution.tar.gz --repo "${{ github.repository }}" --clobber
+          if gh release view v1.1-submission --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload v1.1-submission solution.tar.gz --repo "${{ github.repository }}" --clobber
           fi

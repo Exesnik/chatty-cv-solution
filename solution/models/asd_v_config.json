@@ -1,5 +1,8 @@
 {
-  "mode": "light_asd",
+  "mode": "light_asd_ring",
+  "vis_ring_model": "light_asd_vis_ring_fast.onnx",
+  "head_model": "light_asd_v_head.onnx",
+  "ring_exact": false,
   "win_frames": 12,
   "sample_fps": 25.0,
   "crop_size": 112,
@@ -8,5 +11,5 @@
   "score_ema_alpha": 0.55,
   "logit_bias": 0.0,
   "temperature": 1.0,
-  "model": "Junhua-Liao/Light-ASD pretrain_AVA_CVPR.model (MIT, AVA-ActiveSpeaker)"
+  "model": "Junhua-Liao/Light-ASD pretrain_AVA_CVPR.model (MIT, AVA-ActiveSpeaker, ring-cached fast 1.74x ARM64)"
 }

@@ -18,11 +18,11 @@ jobs:
           lscpu | grep -E "Model name|Architecture|CPU\(s\)|CPU max MHz|Flags|L1d|L2|L3" || lscpu | head -n 20
           free -h
 
-      - name: Download solution.tar.gz from v1.0-submission and load into Docker
+      - name: Download solution.tar.gz from v1.1-submission and load into Docker
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v1.0-submission --repo "${{ github.repository }}" --pattern "solution.tar.gz" --clobber
+          gh release download v1.1-submission --repo "${{ github.repository }}" --pattern "solution.tar.gz" --clobber
           ls -lh solution.tar.gz
           gunzip -c solution.tar.gz | docker load
           docker image inspect -f '{{.Architecture}} {{.Size}}' chatty-cv-solution:latest
@@ -146,17 +146,19 @@ jobs:
               t0 = time.perf_counter()
               for _ in range(n): s.run(None, feed)
               return (time.perf_counter() - t0) * 1000.0 / n
-          print(f'age.onnx (1t, b=1):            {bench(\"/solution/models/age.onnx\", [(\"input\", (1,3,128,128))], 1):.2f} ms')
-          print(f'age.onnx (1t, b=32 /32):       {bench(\"/solution/models/age.onnx\", [(\"input\", (32,3,128,128))], 1, 12, 3)/32:.2f} ms/img')
-          m_sum = sum(bench(f'/solution/models/{m}', [('input', (32,3,128,128))], 1, 10, 2)/32 for m in ['mood_v9_ca.onnx','mood_v9_cb.onnx','mood_v9_kb.onnx'])
-          print(f'mood 3x mbv3s (1t, b=32 /32):  {m_sum:.2f} ms/img')
+          a_sum = sum(bench(f'/solution/models/{m}', [('input', (32,3,128,128))], 1, 12, 3)/32 for m in ['age_v10s.onnx','age_v4_c.onnx'])
+          print(f'age 2x mbv3s (1t, b=32 /32):   {a_sum:.2f} ms/img')
+          m_sum = sum(bench(f'/solution/models/{m}', [('input', (32,3,128,128))], 1, 12, 3)/32 for m in ['mood_v9_cb.onnx','mood_v9_ka.onnx'])
+          print(f'mood 2x mbv3s (1t, b=32 /32):  {m_sum:.2f} ms/img')
           print(f'gestures.onnx (1t, b=16 /16):  {bench(\"/solution/models/gestures.onnx\", [(\"input\", (16,3,160,160))], 1, 12, 3)/16:.2f} ms/img')
           d = bench('/solution/models/pose_det.onnx', [('images', (1,3,416,416))], 2, 20, 4)
           p = bench('/solution/models/pose.onnx', [('input', (1,3,256,192))], 2, 30, 5)
           print(f'pose_det YOLOX-nano (2t):      {d:.2f} ms')
-          print(f'pose RTMPose-s /person (2t):   {p:.2f} ms (3.35p ~= {d + 3.35*p:.2f} ms/img)')
-          print(f'light_asd_av W=16 (1t):        {bench(\"/solution/models/light_asd_av.onnx\", [(\"aud\", (1,64,13)), (\"vis\", (1,16,112,112))], 1, 20, 4):.2f} ms/face-step')
-          print(f'light_asd_v  W=12 (1t):        {bench(\"/solution/models/light_asd_v.onnx\",  [(\"vis\", (1,12,112,112))], 1, 20, 4):.2f} ms/face-step')
+          print(f'pose RTMPose-s QDQ /p (2t):    {p:.2f} ms (3.35p ~= {d + 3.35*p:.2f} ms/img)')
+          print(f'light_asd_av W=16 (1t):        {bench(\"/solution/models/light_asd_av.onnx\", [(\"aud\", (1,64,13)), (\"vis\", (1,16,112,112))], 1, 15, 3):.2f} ms/face-step')
+          vr = bench('/solution/models/light_asd_vis_ring_fast.onnx', [('x_new',(1,5,112,112)),('c13',(1,32,4,56,56)),('c15',(1,32,4,56,56)),('c23',(1,64,4,28,28)),('c25',(1,64,4,28,28)),('c33',(1,128,4,14,14)),('c35',(1,128,4,14,14))], 1, 20, 4)
+          vh = bench('/solution/models/light_asd_v_head.onnx', [('vis_emb', (1,12,128))], 1, 20, 4)
+          print(f'light_asd_v RING W=12 (1t):    {vr+vh:.2f} ms/face-step (vis={vr:.2f} + head={vh:.2f})')
           print(f'notebook_crnn (2t, 1 line):    {bench(\"/solution/models/notebook_crnn.onnx\", [(\"input\", (1,1,64,384))], 2, 20, 4):.2f} ms/line')
           """
           ], capture_output=True, text=True)
