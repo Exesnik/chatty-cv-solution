@@ -1,0 +1,63 @@
+name: bench-v12-arm64
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench-v12:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - name: Benchmark v1.2 QDQ Light-ASD & age_v5 KD on real ARM64 Neoverse-N2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m pip install -q --break-system-packages onnxruntime numpy
+          mkdir -p /tmp/m11 /tmp/m12
+          gh release download v1.1-models --repo "${{ github.repository }}" --dir /tmp/m11 --pattern "light_asd_*" --clobber
+          gh release download v1.2-cand --repo "${{ github.repository }}" --dir /tmp/m12 --clobber
+          ls -lh /tmp/m11 /tmp/m12
+
+          python3 - <<'PY'
+          import time, numpy as np, onnxruntime as ort
+          def bench(path, feeds, threads=1, n=25, warm=5):
+              so = ort.SessionOptions(); so.intra_op_num_threads = threads; so.inter_op_num_threads = 1
+              s = ort.InferenceSession(path, so, providers=['CPUExecutionProvider'])
+              for _ in range(warm): s.run(None, feeds)
+              t0 = time.perf_counter()
+              for _ in range(n): s.run(None, feeds)
+              return (time.perf_counter() - t0) * 1000.0 / n
+
+          print("=== AGE v5 KD (1t, b=32 -> ms/face) [limit 10 ms] ===")
+          a_a = bench('/tmp/m12/age_v5_kd_a.onnx', {'input': np.random.randn(32,3,128,128).astype(np.float32)}, 1, 15, 3) / 32
+          a_l = bench('/tmp/m12/age_v5_kd_l128.onnx', {'input': np.random.randn(32,3,128,128).astype(np.float32)}, 1, 15, 3) / 32
+          print(f"  1x age_v5_kd_a (mbv3s@128):       {a_a:.2f} ms (Pi5 1.5x={a_a*1.5:.2f})")
+          print(f"  2x mbv3s@128 (a+c):               {a_a*2:.2f} ms (Pi5 1.5x={a_a*3:.2f})")
+          print(f"  1x age_v5_kd_l128 (mbv3l@128):    {a_l:.2f} ms (Pi5 1.5x={a_l*1.5:.2f})")
+          print(f"  a + l128:                         {a_a+a_l:.2f} ms (Pi5 1.5x={(a_a+a_l)*1.5:.2f})")
+
+          print("\n=== LIGHT-ASD ARM64 SDOT (1t, step S=5 new frames) [limit ~222 ms] ===")
+          fd_ring = {
+              'x_new': np.random.randn(1,5,112,112).astype(np.float32),
+              'c13': np.zeros((1,32,4,56,56), np.float32), 'c15': np.zeros((1,32,4,56,56), np.float32),
+              'c23': np.zeros((1,64,4,28,28), np.float32), 'c25': np.zeros((1,64,4,28,28), np.float32),
+              'c33': np.zeros((1,128,4,14,14), np.float32), 'c35': np.zeros((1,128,4,14,14), np.float32),
+          }
+          v_mono = bench('/tmp/m11/light_asd_av.onnx', {'aud': np.random.randn(1,64,13).astype(np.float32), 'vis': np.random.randn(1,16,112,112).astype(np.float32)}, 1, 12, 3)
+          vf_fp  = bench('/tmp/m11/light_asd_vis_ring_fast.onnx', fd_ring, 1, 20, 4)
+          vf_q   = bench('/tmp/m12/asd_ring_fast_qdq.onnx', fd_ring, 1, 20, 4)
+          ve_fp  = bench('/tmp/m12/light_asd_vis_ring_exact.onnx', fd_ring, 1, 20, 4)
+          ve_q   = bench('/tmp/m12/asd_ring_exact_qdq.onnx', fd_ring, 1, 20, 4)
+          ah_16  = bench('/tmp/m12/light_asd_av_head.onnx', {'aud': np.random.randn(1,64,13).astype(np.float32), 'vis_emb': np.random.randn(1,16,128).astype(np.float32)}, 1, 25, 4)
+          ah_25  = bench('/tmp/m12/light_asd_av_head.onnx', {'aud': np.random.randn(1,100,13).astype(np.float32), 'vis_emb': np.random.randn(1,25,128).astype(np.float32)}, 1, 25, 4)
+          vh_12  = bench('/tmp/m11/light_asd_v_head.onnx', {'vis_emb': np.random.randn(1,12,128).astype(np.float32)}, 1, 25, 4)
+          print(f"  MONO AV W=16 FP32:                {v_mono:.2f} ms (Pi5 1.5x={v_mono*1.5:.1f})")
+          print(f"  RING_FAST  V W=12 FP32:           {vf_fp+vh_12:.2f} ms (Pi5 1.5x={(vf_fp+vh_12)*1.5:.1f})")
+          print(f"  RING_FAST  V W=12 QDQ S8S8:       {vf_q+vh_12:.2f} ms (Pi5 1.5x={(vf_q+vh_12)*1.5:.1f})")
+          print(f"  RING_EXACT AV W=16 FP32:          {ve_fp+ah_16:.2f} ms (Pi5 1.5x={(ve_fp+ah_16)*1.5:.1f})")
+          print(f"  RING_EXACT AV W=25 FP32:          {ve_fp+ah_25:.2f} ms (Pi5 1.5x={(ve_fp+ah_25)*1.5:.1f})")
+          print(f"  RING_EXACT AV W=25 QDQ S8S8:      {ve_q+ah_25:.2f} ms (Pi5 1.5x={(ve_q+ah_25)*1.5:.1f})")
+          PY
