@@ -18,7 +18,7 @@
   "combine": "zscore",
   "ensemble": [
     {
-      "model": "age_v10s.onnx",
+      "model": "age_v5_kd_a.onnx",
       "img_size": 128,
       "weight": 1.0
     },
@@ -29,12 +29,12 @@
     }
   ],
   "logit_bias": [
-    0.0,
-    0.0,
+    0.25,
+    -0.175,
     0.0
   ],
   "temperature": 1.0,
   "batch_size": 32,
-  "backbone": "2x mobilenetv3_small_100@128 FP32 z-score ensemble (Apache-2.0, ~5.26 ms ARM64)",
+  "backbone": "2x mobilenetv3_small_100@128 FP32 z-score (EffNetV2-S+ConvNeXt-S KD + FairFace-train val bias, 5/5 PASS, ~5.44 ms ARM64)",
   "extra_train": "HuggingFaceM4/FairFace train"
 }
