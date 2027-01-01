@@ -1,0 +1,153 @@
+name: verify-asd-arm64
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-asd:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - name: Download v1.2-submission solution.tar.gz and load into Docker
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.2-submission --repo "${{ github.repository }}" --pattern "solution.tar.gz" --clobber
+          gunzip -c solution.tar.gz | docker load
+          docker image inspect -f 'arch={{.Architecture}} size={{.Size}}' chatty-cv-solution:latest
+
+      - name: Audit /solution files inside image (SUBMISSION.md §3.7)
+        run: |
+          docker run --rm --network none --read-only --tmpfs /tmp:size=64m \
+            chatty-cv-solution:latest find /solution -maxdepth 3 | sort
+
+      - name: Run offline ARM64 end-to-end ASD smoke, causality splice, and determinism tests
+        run: |
+          sudo apt-get -qq update && sudo apt-get -qq install -y --no-install-recommends ffmpeg
+          python3 - <<'PY'
+          import csv, json, os, shutil, subprocess, time, wave, math, struct
+
+          WORK = "/tmp/asd_e2e"
+          shutil.rmtree(WORK, ignore_errors=True)
+          os.makedirs(WORK)
+
+          def make_wav(path, dur_s, freq_hz, sr=16000):
+              n = int(dur_s * sr)
+              with wave.open(path, "wb") as w:
+                  w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
+                  frames = bytearray()
+                  for i in range(n):
+                      val = int(12000 * math.sin(2.0 * math.pi * freq_hz * i / sr))
+                      frames += struct.pack("<h", val)
+                  w.writeframes(bytes(frames))
+
+          def make_h264(path, dur_s, color_expr, fps=25):
+              subprocess.run([
+                  "ffmpeg", "-y", "-v", "error",
+                  "-f", "lavfi", "-i", f"testsrc2=size=640x480:rate={fps}:duration={dur_s}",
+                  "-vf", color_expr,
+                  "-c:v", "libx264", "-pix_fmt", "yuv420p", "-bf", "0", "-g", "25",
+                  "-preset", "ultrafast", "-movflags", "+faststart", path
+              ], check=True)
+
+          def build_input(dir_path, spliced=False, with_wav=True):
+              clips_dir = os.path.join(dir_path, "clips")
+              os.makedirs(clips_dir, exist_ok=True)
+              cid = "clip01"
+              if not spliced:
+                  make_h264(os.path.join(clips_dir, f"{cid}.mp4"), 8.0, "null")
+                  if with_wav:
+                      make_wav(os.path.join(clips_dir, f"{cid}.wav"), 8.0, 260.0)
+              else:
+                  # Exact same first 4.0 s, completely different video + audio after 4.0 s!
+                  make_h264("/tmp/_p1.mp4", 4.0, "null")
+                  make_h264("/tmp/_p2.mp4", 4.0, "negate,hflip")
+                  open("/tmp/_list.txt", "w").write("file '/tmp/_p1.mp4'\nfile '/tmp/_p2.mp4'\n")
+                  subprocess.run([
+                      "ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0",
+                      "-i", "/tmp/_list.txt", "-c", "copy", os.path.join(clips_dir, f"{cid}.mp4")
+                  ], check=True)
+                  if with_wav:
+                      make_wav("/tmp/_w1.wav", 4.0, 260.0)
+                      make_wav("/tmp/_w2.wav", 4.0, 880.0)
+                      with wave.open(os.path.join(clips_dir, f"{cid}.wav"), "wb") as wo:
+                          wo.setnchannels(1); wo.setsampwidth(2); wo.setframerate(16000)
+                          for wp in ("/tmp/_w1.wav", "/tmp/_w2.wav"):
+                              with wave.open(wp, "rb") as wi:
+                                  wo.writeframes(wi.readframes(wi.getnframes()))
+              meta = {"clips": {cid: {"fps": 25.0, "duration_s": 8.0}}}
+              json.dump(meta, open(os.path.join(dir_path, "meta.json"), "w"))
+              with open(os.path.join(dir_path, "faces.csv"), "w", newline="") as f:
+                  w = csv.writer(f)
+                  w.writerow(["clip_id", "t_s", "face_id", "x1", "y1", "x2", "y2"])
+                  for k in range(38):
+                      t = round(0.2 * k, 2)
+                      if not spliced or t <= 4.0:
+                          w.writerow([cid, f"{t:.2f}", f"{cid}:f1", 220, 120, 360, 280])
+                          w.writerow([cid, f"{t:.2f}", f"{cid}:f2", 420, 140, 540, 280])
+                      else:
+                          w.writerow([cid, f"{t:.2f}", f"{cid}:f9", 100, 100, 260, 260])
+
+          def run_docker(inp_dir, out_dir, out_fn, variant):
+              os.makedirs(out_dir, exist_ok=True); os.chmod(out_dir, 0o777)
+              cmd = [
+                  "docker", "run", "--rm", "--network", "none", "--read-only",
+                  "--tmpfs", "/tmp:size=2g", "--cpus", "1", "--memory", "1g",
+                  "-v", f"{inp_dir}:/in:ro", "-v", f"{out_dir}:/out",
+                  "chatty-cv-solution:latest",
+                  "/solution/run", "asd", "/in", f"/out/{out_fn}", "--variant", variant
+              ]
+              t0 = time.perf_counter()
+              r = subprocess.run(cmd, capture_output=True, text=True)
+              dt = time.perf_counter() - t0
+              if r.returncode != 0:
+                  print("STDOUT:", r.stdout)
+                  print("STDERR:", r.stderr)
+                  raise RuntimeError(f"ASD {variant} failed rc={r.returncode}")
+              if r.stderr.strip():
+                  print(f"  [{variant} stderr]: {r.stderr.strip()[:400]}")
+              return dt
+
+          def load_rows(csv_path):
+              with open(csv_path, newline="") as f:
+                  rd = list(csv.DictReader(f))
+              assert rd, f"Empty output {csv_path}"
+              assert list(rd[0].keys()) == ["clip_id", "t_s", "face_id", "score", "speaking"], rd[0].keys()
+              for r in rd:
+                  s = float(r["score"])
+                  assert 0.0 <= s <= 1.0, f"Bad score {s}"
+                  assert r["speaking"] in ("0", "1"), f"Bad speaking {r['speaking']}"
+              return {(r["clip_id"], f"{float(r['t_s']):.2f}", r["face_id"]): (float(r["score"]), int(r["speaking"])) for r in rd}
+
+          for variant, with_wav in (("av", True), ("v", False)):
+              in_a = f"{WORK}/in_{variant}_a"
+              in_b = f"{WORK}/in_{variant}_b"
+              out_1 = f"{WORK}/out_{variant}_1"
+              out_2 = f"{WORK}/out_{variant}_2"
+              out_b = f"{WORK}/out_{variant}_b"
+              build_input(in_a, spliced=False, with_wav=with_wav)
+              build_input(in_b, spliced=True, with_wav=with_wav)
+              fn = f"asd_{variant}.csv"
+              dt1 = run_docker(in_a, out_1, fn, variant)
+              dt2 = run_docker(in_a, out_2, fn, variant)
+              dtb = run_docker(in_b, out_b, fn, variant)
+
+              raw1 = open(f"{out_1}/{fn}").read()
+              raw2 = open(f"{out_2}/{fn}").read()
+              det_ok = (raw1 == raw2)
+
+              r_a = load_rows(f"{out_1}/{fn}")
+              r_b = load_rows(f"{out_b}/{fn}")
+              # Compare all rows in [0.75, 3.75] (3s before cut at 4.0, minus 0.25s)
+              pre = [k for k in r_a if 0.75 <= float(k[1]) <= 3.75]
+              assert pre, "No pre-cut rows found"
+              max_d = max(abs(r_a[k][0] - r_b[k][0]) for k in pre)
+              sp_ok = sum(1 for k in pre if r_a[k][1] == r_b[k][1])
+              print(f"[ARM64 DOCKER ASD {variant.upper()}] ok! time={dt1:.2f}s/{dt2:.2f}s | rows={len(r_a)} | det_byte_exact={det_ok} | pre_cut={len(pre)} max_score_diff={max_d:.6f} speaking_match={sp_ok}/{len(pre)}")
+              assert det_ok, f"Non-deterministic output for {variant}"
+              assert max_d <= 0.05 and sp_ok == len(pre), f"Causality FAIL for {variant}"
+          print("ALL ARM64 DOCKER ASD E2E CHECKS PASSED!")
+          PY
